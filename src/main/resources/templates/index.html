@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Hackspace Points', true)}"></head>
+<body>
+<header th:replace="~{fragments :: header}"></header>
+<main>
+    <div th:replace="~{fragments :: flash}"></div>
+    <div class="grid">
+        <section>
+            <div class="card" th:each="t : ${tasks}">
+                <div class="task">
+                    <div class="grow">
+                        <a th:href="@{/t/{s}(s=${t.slug})}"><b th:text="${t.name}">Empty the bins</b></a>
+                        <div class="mut" th:text="|${t.every} · ${t.basePoints} pts base · ${t.status}|">every week</div>
+                        <div class="bar" th:classappend="${t.overdue} ? 'over'"><i th:style="|width:${t.barPercent}%|"></i></div>
+                    </div>
+                    <div class="pts" th:text="${t.points}">0</div>
+                </div>
+            </div>
+            <div class="card" th:if="${#lists.isEmpty(tasks)}">
+                No tasks yet.
+                <a th:if="${canCreate}" th:href="@{/new}">Add one</a>
+            </div>
+        </section>
+        <aside>
+            <div class="card"><h3>🏆 Last 30 days</h3>
+                <table>
+                    <tr th:each="r, i : ${month}"><td th:text="${i.count}">1</td><td th:text="${r.userName}">alice</td><td class="r" th:text="${r.total}">10</td></tr>
+                    <tr th:if="${#lists.isEmpty(month)}"><td class="mut">Nobody yet</td></tr>
+                </table>
+            </div>
+            <div class="card"><h3>All time</h3>
+                <table>
+                    <tr th:each="r, i : ${allTime}"><td th:text="${i.count}">1</td><td th:text="${r.userName}">alice</td><td class="r" th:text="${r.total}">10</td></tr>
+                    <tr th:if="${#lists.isEmpty(allTime)}"><td class="mut">Nobody yet</td></tr>
+                </table>
+            </div>
+            <div class="card"><h3>Recently done</h3>
+                <table>
+                    <tr th:each="c : ${recent}">
+                        <td th:text="${c.userName}">alice</td>
+                        <td><a th:href="@{/t/{s}(s=${c.task.slug})}" th:text="${c.task.name}">bins</a></td>
+                        <td class="r" th:text="|+${c.points}|">+10</td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(recent)}"><td class="mut">Nothing done yet</td></tr>
+                </table>
+            </div>
+        </aside>
+    </div>
+</main>
+</body>
+</html>

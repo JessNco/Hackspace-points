@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${task.name}, false)}"></head>
+<body>
+<header th:replace="~{fragments :: header}"></header>
+<main>
+    <div th:replace="~{fragments :: flash}"></div>
+    <div class="card center">
+        <h2 th:text="${task.name}">Empty the bins</h2>
+        <p th:if="${!#strings.isEmpty(task.description)}" th:text="${task.description}">desc</p>
+        <div class="pts big" th:text="${task.points}">0</div>
+        <div class="mut">points up for grabs right now</div>
+        <div class="barwrap"><div class="bar" th:classappend="${task.overdue} ? 'over'"><i th:style="|width:${task.barPercent}%|"></i></div></div>
+        <div class="mut" th:text="|${task.every} · ${task.status} · max ${task.maxPoints} pts|">every week</div>
+        <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${history[0].userName}">alice</b>
+            <span th:text="${T(space.hackspace.points.web.TaskView).ago(history[0].doneAt, now)}">2 days ago</span></p>
+        <p th:if="${#lists.isEmpty(history)}" th:text="|Added ${createdAgo}, never done|">never done</p>
+
+        <form th:if="${canClaim}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}">
+            <button th:text="|I did it! (+${task.points})|">I did it!</button>
+        </form>
+        <p th:if="${user == null}"><a class="btn" th:href="@{/t/{s}/login(s=${task.slug})}">Log in to claim</a></p>
+        <p th:if="${user != null and !canClaim}" class="mut">You don't have permission to claim this task.</p>
+
+        <p class="mut">Permanent link (print it / QR it):
+            <a th:href="@{/t/{s}(s=${task.slug})}" th:text="@{/t/{s}(s=${task.slug})}">/t/bins</a></p>
+    </div>
+
+    <div class="card"><h3>History</h3>
+        <table>
+            <tr th:each="c : ${history}">
+                <td th:text="${c.userName}">alice</td>
+                <td class="mut" th:text="${T(space.hackspace.points.web.TaskView).ago(c.doneAt, now)}">2 days ago</td>
+                <td class="r" th:text="|+${c.points}|">+10</td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(history)}"><td class="mut">Never done yet</td></tr>
+        </table>
+    </div>
+
+    <details class="card" th:if="${canManage or canDelete}" th:open="${editOpen}">
+        <summary>Edit / remove task</summary>
+        <div class="pad">
+            <th:block th:if="${canManage}">
+                <form th:replace="~{fragments :: taskForm(@{/t/{s}/edit(s=${task.slug})}, 'Save changes')}"></form>
+            </th:block>
+            <form th:if="${canDelete}" method="post" th:action="@{/t/{s}/delete(s=${task.slug})}" class="pad"
+                  onsubmit="return confirm('Remove this task? Points already earned are kept.')">
+                <button class="bad">Remove task</button>
+            </form>
+        </div>
+    </details>
+</main>
+</body>
+</html>

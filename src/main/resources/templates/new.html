@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('New task', false)}"></head>
+<body>
+<header th:replace="~{fragments :: header}"></header>
+<main>
+    <div class="card">
+        <h2>New task</h2>
+        <form th:replace="~{fragments :: taskForm(@{/new}, 'Create task')}"></form>
+    </div>
+</main>
+</body>
+</html>

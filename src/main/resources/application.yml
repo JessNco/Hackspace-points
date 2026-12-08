@@ -1,0 +1,69 @@
+server:
+  port: ${PORT:8080}
+  address: ${BIND_ADDRESS:127.0.0.1}
+  forward-headers-strategy: framework   # honour X-Forwarded-* when behind a reverse proxy
+
+spring:
+  application:
+    name: hackspace-points
+  datasource:
+    url: ${DATABASE_URL:jdbc:h2:file:./data/points;AUTO_SERVER=FALSE}
+    username: ${DATABASE_USER:sa}
+    password: ${DATABASE_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  thymeleaf:
+    cache: true
+  security:
+    oauth2:
+      # Browser login (OIDC authorization-code flow). Any OIDC provider works; Keycloak is the reference.
+      client:
+        registration:
+          oidc:
+            provider: oidc
+            client-id: ${OIDC_CLIENT_ID:hackspace-points}
+            client-secret: ${OIDC_CLIENT_SECRET:}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,profile
+        provider:
+          oidc:
+            issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8180/realms/hackspace}
+            user-name-attribute: preferred_username
+      # API access (bearer JWTs), validated against the same issuer.
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8180/realms/hackspace}
+
+hackspace:
+  security:
+    # roles = permissions from token roles/groups/scopes (below); uma = ask Keycloak Authorization Services per task
+    mode: ${HACKSPACE_AUTHZ_MODE:roles}
+    # Let anonymous visitors see the task list and task pages (QR codes!). Claiming always needs login.
+    public-read: ${HACKSPACE_PUBLIC_READ:true}
+    # If set, API bearer tokens must carry this audience. Keycloak: add an audience mapper.
+    required-audience: ${HACKSPACE_REQUIRED_AUDIENCE:hackspace-points}
+    # Claims inspected for role/group names. Dotted paths; "{client}" is replaced by the OIDC client id.
+    role-claims:
+      - realm_access.roles
+      - resource_access.{client}.roles
+      - roles
+      - groups
+    # Which role/group/scope names grant which permission. Scopes from the token's "scope" claim
+    # are matched as "SCOPE_<name>", e.g. a bot client granted scope points:claim.
+    permissions:
+      claim:  [points-claim, points-manage, points-admin, SCOPE_points:claim]
+      manage: [points-manage, points-admin, SCOPE_points:manage]
+      delete: [points-admin, SCOPE_points:delete]
+    uma:
+      # UMA resource type for tasks, and the static resource that guards task creation.
+      task-resource-type: urn:hackspace-points:task
+      collection-resource-name: hackspace-points-tasks
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

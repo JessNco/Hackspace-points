@@ -1,0 +1,24 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:points;DB_CLOSE_DELAY=-1
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  security:
+    oauth2:
+      client:
+        registration:
+          oidc:
+            provider: offline
+            client-secret: test-secret
+        provider:
+          # explicit endpoints so tests never hit a real IdP for discovery
+          offline:
+            authorization-uri: http://idp.invalid/auth
+            token-uri: http://idp.invalid/token
+            jwk-set-uri: http://idp.invalid/certs
+            user-info-uri: http://idp.invalid/userinfo
+            user-name-attribute: preferred_username
+      resourceserver:
+        jwt:
+          issuer-uri: http://idp.invalid/realms/test

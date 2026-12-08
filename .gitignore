@@ -1,3 +1,5 @@
-points.db
-*.db-journal
-__pycache__/
+target/
+data/
+*.mv.db
+*.trace.db
+.env
