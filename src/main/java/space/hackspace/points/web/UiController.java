@@ -31,11 +31,6 @@ public class UiController {
         this.service = service;
     }
 
-    @ModelAttribute("user")
-    CurrentUser user(Authentication auth) {
-        return CurrentUser.of(auth);
-    }
-
     @ModelAttribute("units")
     TaskForm.Unit[] units() {
         return TaskForm.Unit.values();
@@ -72,6 +67,7 @@ public class UiController {
         model.addAttribute("canClaim", perms.contains(Perm.CLAIM));
         model.addAttribute("canManage", perms.contains(Perm.MANAGE));
         model.addAttribute("canDelete", perms.contains(Perm.DELETE));
+        model.addAttribute("canCreate", service.canCreate(auth));
         return "task";
     }
 
@@ -84,7 +80,8 @@ public class UiController {
     @PostMapping("/t/{slug}/done")
     String claim(@PathVariable String slug, Authentication auth, RedirectAttributes flash) {
         TaskService.ClaimResult r = service.claim(auth, slug);
-        flash.addFlashAttribute("flash", "Nice one " + r.who() + "! +" + r.points() + " points.");
+        flash.addFlashAttribute("flash",
+                "Nice one " + r.who() + "! +" + r.points() + (r.points() == 1 ? " point." : " points."));
         return "redirect:/t/" + r.task().getSlug();
     }
 

@@ -2,9 +2,7 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments :: head('Oops', false)}"></head>
 <body>
-<header>
-    <h1><a th:href="@{/}">🛠️ Hackspace Points</a></h1>
-</header>
+<header th:replace="~{fragments :: header}"></header>
 <main>
     <div class="card center">
         <h2 th:switch="${status}">

@@ -3,3 +3,4 @@ data/
 *.mv.db
 *.trace.db
 .env
+dev/e2e/shots/
