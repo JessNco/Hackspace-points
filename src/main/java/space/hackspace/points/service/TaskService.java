@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -38,9 +41,11 @@ public class TaskService {
     private final TaskAuthz authz;
     private final TaskResourceRegistry registry;
     private final Clock clock;
+    private final EntityManager em;
 
     public TaskService(TaskRepository tasks, CompletionRepository completions, TaskAuthz authz,
-                       TaskResourceRegistry registry, Clock clock) {
+                       TaskResourceRegistry registry, Clock clock, EntityManager em) {
+        this.em = em;
         this.tasks = tasks;
         this.completions = completions;
         this.authz = authz;
@@ -135,10 +140,14 @@ public class TaskService {
      */
     @Transactional
     public ClaimResult claim(Authentication auth, String slug) {
-        authz.require(auth, get(slug), Perm.CLAIM);
+        Task t = get(slug);
+        authz.require(auth, t, Perm.CLAIM);
         CurrentUser who = CurrentUser.of(auth);
-        Task t = tasks.lockBySlug(slug)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such task"));
+        // Re-read under a row lock: the copy loaded above may be stale if someone else claimed meanwhile.
+        em.refresh(t, LockModeType.PESSIMISTIC_WRITE);
+        if (t.isArchived()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such task");
+        }
         Instant now = now();
         int points = t.currentPoints(now);
         completions.save(new Completion(t, who.sub(), who.displayName(), points, now));

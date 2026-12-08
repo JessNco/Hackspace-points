@@ -66,7 +66,7 @@ has a working example.
 
 ```sh
 # 1. Throwaway Keycloak with a dev realm (users alice/bob/carol/dave, password = username)
-podman compose -f dev/compose.yaml up -d        # or docker compose; http://localhost:8180 (admin/admin)
+podman compose -f "$PWD/dev/compose.yaml" up -d   # or docker compose; http://localhost:8180 (admin/admin)
 
 # 2. The app (Java 21)
 mvn package
@@ -90,10 +90,17 @@ Tests: `mvn test` (no IdP needed).
 | `HACKSPACE_AUTHZ_MODE` | `roles` | `roles` or `uma` |
 | `HACKSPACE_PUBLIC_READ` | `true` | Anonymous can view lists/task pages |
 | `HACKSPACE_REQUIRED_AUDIENCE` | `hackspace-points` | Empty disables the audience check |
-| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | e.g. `jdbc:postgresql://db/points` |
+| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | e.g. `jdbc:postgresql://db/points` (driver included, but not tested yet) |
 | `BIND_ADDRESS` / `PORT` | `127.0.0.1` / `8080` | Put it behind a TLS reverse proxy for real use |
 
 Schema is managed by Hibernate `ddl-auto=update`. That's fine for a hackspace toy; add Flyway if it gets serious.
+
+## Known limitations
+
+- In `roles` mode, a browser session keeps the permissions it had at login. Role changes in Keycloak apply on the next
+  login. API tokens pick them up when they're reissued, and UMA mode asks Keycloak on every action.
+- Renaming a task doesn't update the display name of its UMA resource in Keycloak. The resource name `task:<slug>`
+  is stable, and that's what policies refer to.
 
 ## API
 
