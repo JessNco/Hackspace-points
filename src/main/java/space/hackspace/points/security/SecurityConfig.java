@@ -121,7 +121,7 @@ public class SecurityConfig {
         logout.setPostLogoutRedirectUri("{baseUrl}/");
 
         http.authorizeHttpRequests(a -> {
-                    a.requestMatchers("/css/**", "/favicon.ico", "/error", "/actuator/health").permitAll();
+                    a.requestMatchers("/css/**", "/js/**", "/favicon.ico", "/error", "/actuator/health").permitAll();
                     if (props.publicRead()) {
                         a.requestMatchers(HttpMethod.GET, "/", "/t/*").permitAll();
                     }

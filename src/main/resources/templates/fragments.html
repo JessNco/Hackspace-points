@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta th:if="${refresh}" http-equiv="refresh" content="60">
     <title th:text="${title}">Hackspace Points</title>
+    <meta name="color-scheme" content="light dark">
     <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/js/theme.js}"></script>
 </head>
 <body>
 <header th:fragment="header">
@@ -13,6 +15,7 @@
     <a th:href="@{/}">Tasks</a>
     <a th:if="${canCreate}" th:href="@{/new}">+ New task</a>
     <span class="spacer"></span>
+    <button type="button" id="theme-toggle" class="link" title="Theme">🌓 Auto</button>
     <th:block th:if="${user}">
         <span class="mut" th:text="${user.displayName}">alice</span>
         <form th:action="@{/logout}" method="post" class="inline"><button class="link">Log out</button></form>
