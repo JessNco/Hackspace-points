@@ -128,7 +128,7 @@ class Store:
         with self.conn() as c:
             return c.execute(
                 "SELECT c.*, t.name AS task_name, t.slug AS task_slug FROM completions c"
-                " JOIN tasks t ON t.id=c.task_id ORDER BY c.done_at DESC LIMIT ?", (limit,)).fetchall()
+                " JOIN tasks t ON t.id=c.task_id WHERE t.archived=0 ORDER BY c.done_at DESC LIMIT ?", (limit,)).fetchall()
 
     def leaderboard(self, since=0):
         with self.conn() as c:
@@ -170,7 +170,8 @@ def page(title, body, refresh=False):
 <meta name="viewport" content="width=device-width,initial-scale=1">{meta}
 <title>{e(title)}</title><style>{CSS}</style></head><body>
 <header><h1><a href="/">🛠️ Hackspace Points</a></h1><a href="/">Tasks</a><a href="/new">+ New task</a></header>
-<main>{body}</main></body></html>"""
+<main>{body}</main>
+<script>if(location.search.includes('msg='))history.replaceState(null,'',location.pathname)</script></body></html>"""
 
 
 def human_duration(secs):
@@ -271,8 +272,9 @@ def render_task(store, t, now, flash=""):
 <h2 style="margin:.2em 0">{e(t['name'])}</h2>{desc}
 <div class="pts big">{pts}</div><div class="mut">points up for grabs right now</div>
 <div style="max-width:420px;margin:10px auto">{bar(r, t['cap'])}</div>
-<div class="mut">{e(human_interval(t['interval_seconds']))} · {e(status_text(t, now))} · max {int(t['base_points'] * t['cap'])} pts</div>
+<div class="mut">{e(human_interval(t['interval_seconds']))} · {e(status_text(t, now))} · max {int(round(t['base_points'] * t['cap']))} pts</div>
 <p>{last}</p>
+<p class="mut">Permanent link (print it / QR it): <a id="perma" href="/t/{e(t['slug'])}">/t/{e(t['slug'])}</a></p>
 <form class="row" method="post" action="/t/{e(t['slug'])}/done" style="justify-content:center">
 <input name="who" placeholder="Your name" required maxlength="40" id="who">
 <button>I did it! (+{pts})</button></form></div>
@@ -284,7 +286,8 @@ def render_task(store, t, now, flash=""):
 <button class="bad">Remove task</button></form></div></details>
 <script>/* remember name between claims on this device */
 const w=document.getElementById('who');w.value=localStorage.getItem('hp_who')||'';
-w.form.addEventListener('submit',()=>localStorage.setItem('hp_who',w.value));</script>""", refresh=True)
+w.form.addEventListener('submit',()=>localStorage.setItem('hp_who',w.value));
+document.getElementById('perma').textContent=location.origin+'/t/{e(t['slug'])}';</script>""")
 
 
 # ---------------------------------------------------------------- HTTP

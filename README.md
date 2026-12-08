@@ -10,7 +10,7 @@ and its points **ramp up over time** since it was last done, so neglected jobs b
   Renaming a task never changes its URL.
 - The front page lists tasks by current points, with leaderboards (last 30 days and all time) and recent activity.
 
-No dependencies: just Python 3.9+ standard library and SQLite.
+No dependencies: just Python standard library (tested on 3.13) and SQLite.
 
 ## Run
 
