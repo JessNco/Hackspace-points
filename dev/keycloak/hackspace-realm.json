@@ -1,0 +1,162 @@
+{
+  "realm": "hackspace",
+  "displayName": "Hackspace (DEV ONLY: fixed client secret, username=password users, no TLS)",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "points-claim", "description": "May claim task points" },
+      { "name": "points-manage", "description": "May create and edit tasks" },
+      { "name": "points-admin", "description": "May remove tasks" }
+    ],
+    "client": {
+      "hackspace-points": [
+        { "name": "uma_protection", "description": "Lets the app's service account manage UMA resources" }
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "hackspace-points",
+      "name": "Hackspace Points",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-only-not-a-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": true,
+      "redirectUris": ["http://localhost:8080/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:8080/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "hackspace-points-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "hackspace-points",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
+      "authorizationSettings": {
+        "allowRemoteResourceManagement": true,
+        "policyEnforcementMode": "ENFORCING",
+        "decisionStrategy": "AFFIRMATIVE",
+        "scopes": [
+          { "name": "claim" },
+          { "name": "manage" },
+          { "name": "delete" },
+          { "name": "create" }
+        ],
+        "resources": [
+          {
+            "name": "hackspace-points-tasks",
+            "displayName": "Hackspace Points tasks",
+            "uris": ["/new"],
+            "ownerManagedAccess": false,
+            "scopes": [{ "name": "create" }]
+          }
+        ],
+        "policies": [
+          {
+            "name": "is-member",
+            "type": "role",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "roles": "[{\"id\":\"points-claim\",\"required\":false},{\"id\":\"points-manage\",\"required\":false},{\"id\":\"points-admin\",\"required\":false}]"
+            }
+          },
+          {
+            "name": "is-manager",
+            "type": "role",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "roles": "[{\"id\":\"points-manage\",\"required\":false},{\"id\":\"points-admin\",\"required\":false}]"
+            }
+          },
+          {
+            "name": "is-admin",
+            "type": "role",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "roles": "[{\"id\":\"points-admin\",\"required\":false}]"
+            }
+          },
+          {
+            "name": "claim-tasks",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "AFFIRMATIVE",
+            "config": {
+              "scopes": "[\"claim\"]",
+              "applyPolicies": "[\"is-member\"]"
+            }
+          },
+          {
+            "name": "manage-tasks",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "AFFIRMATIVE",
+            "config": {
+              "scopes": "[\"manage\",\"create\"]",
+              "applyPolicies": "[\"is-manager\"]"
+            }
+          },
+          {
+            "name": "delete-tasks",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "AFFIRMATIVE",
+            "config": {
+              "scopes": "[\"delete\"]",
+              "applyPolicies": "[\"is-admin\"]"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "alice", "enabled": true, "email": "alice@hackspace.invalid", "emailVerified": true,
+      "firstName": "Alice", "lastName": "Member",
+      "credentials": [{ "type": "password", "value": "alice", "temporary": false }],
+      "realmRoles": ["default-roles-hackspace", "points-claim"]
+    },
+    {
+      "username": "bob", "enabled": true, "email": "bob@hackspace.invalid", "emailVerified": true,
+      "firstName": "Bob", "lastName": "Manager",
+      "credentials": [{ "type": "password", "value": "bob", "temporary": false }],
+      "realmRoles": ["default-roles-hackspace", "points-manage"]
+    },
+    {
+      "username": "carol", "enabled": true, "email": "carol@hackspace.invalid", "emailVerified": true,
+      "firstName": "Carol", "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "carol", "temporary": false }],
+      "realmRoles": ["default-roles-hackspace", "points-admin"]
+    },
+    {
+      "username": "dave", "enabled": true, "email": "dave@hackspace.invalid", "emailVerified": true,
+      "firstName": "Dave", "lastName": "Visitor",
+      "credentials": [{ "type": "password", "value": "dave", "temporary": false }],
+      "realmRoles": ["default-roles-hackspace"]
+    },
+    {
+      "username": "service-account-hackspace-points",
+      "enabled": true,
+      "serviceAccountClientId": "hackspace-points",
+      "clientRoles": { "hackspace-points": ["uma_protection"] }
+    }
+  ]
+}

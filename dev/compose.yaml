@@ -1,0 +1,15 @@
+# DEV ONLY: a throwaway Keycloak with the "hackspace" realm pre-imported.
+#   podman compose -f dev/compose.yaml up     (or docker compose)
+# Admin console: http://localhost:8180/admin  (admin / admin)
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8180
+    ports:
+      - "127.0.0.1:8180:8180"
+    volumes:
+      - ./keycloak/hackspace-realm.json:/opt/keycloak/data/import/hackspace-realm.json:ro,Z
