@@ -37,7 +37,8 @@ the same scenario drives both modes.
 ```sh
 JS=off SHOTS=js-off node --experimental-websocket --no-warnings dev/e2e/scenario.mjs   # fresh DB + seed first
 SHOTS=js-on         node --experimental-websocket --no-warnings dev/e2e/scenario.mjs   # fresh DB + seed first
-node --experimental-websocket --no-warnings dev/e2e/htmx.mjs   # right after the JS-on scenario, same DB
+node --experimental-websocket --no-warnings dev/e2e/pages.mjs  # stream D pages; needs "Restock the tea", so before htmx.mjs
+node --experimental-websocket --no-warnings dev/e2e/htmx.mjs   # same DB, last: it deletes "Restock the tea"
 ```
 
 `htmx.mjs` checks the JS-only behaviour: boosted navigation without a reload, polling that updates points after
@@ -46,3 +47,6 @@ turning into a full-page reload, and the PWA (manifest and installability via CD
 offline page). It takes about 2.5 minutes, because it waits for real 20 s polls and for dead time: it waits until
 "Water the plants" is claimable before each out-of-band claim, and creates two tasks of its own (as bob) for the
 in-browser claims, which land on the celebration page (`/t/<slug>/done/<id>`).
+
+Timing-based waits (dead time, polling) use wall-clock deadlines. If the machine suspends the run (e.g. the
+GPU_MEASURING yield on the dev laptop), a wait can time out: rerun on a fresh database rather than debugging it.
