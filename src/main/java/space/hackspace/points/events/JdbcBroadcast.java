@@ -91,7 +91,7 @@ public class JdbcBroadcast implements BroadcastTransport, SmartLifecycle {
         long now = System.currentTimeMillis();
         long since = Math.max(floor, cursor - props.broadcast().lookback().toMillis());
         List<Object[]> rows = jdbc.query("select MESSAGE_ID, CREATED_DATE, MESSAGE_BYTES from INT_CHANNEL_MESSAGE "
-                        + "where REGION = ? and GROUP_KEY = ? and CREATED_DATE > ? order by CREATED_DATE, MESSAGE_SEQUENCE",
+                        + "where REGION = ? and GROUP_KEY = ? and CREATED_DATE >= ? order by CREATED_DATE, MESSAGE_SEQUENCE",
                 (rs, i) -> new Object[] {rs.getString(1), rs.getLong(2), rs.getBytes(3)},
                 props.region(), groupKey, since);
         int sent = 0;

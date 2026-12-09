@@ -14,7 +14,6 @@ import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.jdbc.store.JdbcChannelMessageStore;
 import org.springframework.integration.jdbc.store.channel.ChannelMessageStoreQueryProvider;
 import org.springframework.integration.jdbc.store.channel.H2ChannelMessageStoreQueryProvider;
-import org.springframework.integration.jdbc.store.channel.MySqlChannelMessageStoreQueryProvider;
 import org.springframework.integration.jdbc.store.channel.PostgresChannelMessageStoreQueryProvider;
 import org.springframework.integration.store.MessageGroupQueue;
 import org.springframework.jdbc.support.JdbcUtils;
@@ -67,8 +66,8 @@ public class EventChannelsConfig {
         if (p.contains("postgres")) {
             provider = new PostgresChannelMessageStoreQueryProvider();
         } else if (p.contains("mysql") || p.contains("mariadb")) {
-            // ... LIMIT 1 FOR UPDATE SKIP LOCKED: MySQL 8.0+ and MariaDB 10.6+
-            provider = new MySqlChannelMessageStoreQueryProvider();
+            // ... LIMIT 1 FOR UPDATE SKIP LOCKED: MySQL 8.0+ and MariaDB 10.6+ (see MySqlEventQueryProvider)
+            provider = new MySqlEventQueryProvider();
         } else if (p.contains("h2")) {
             provider = new H2ChannelMessageStoreQueryProvider();
         } else {

@@ -91,8 +91,31 @@ class OutboxDeliveryTest {
         }
     }
 
+    /** Takes 3 s for tasks whose slug starts with "slow" (holds its poll transaction and row lock meanwhile). */
+    static class Slow implements EventSink {
+        final java.util.concurrent.CountDownLatch inside = new java.util.concurrent.CountDownLatch(1);
+
+        @Override
+        public String name() {
+            return "slow";
+        }
+
+        @Override
+        public void deliver(PointsEvent event) throws InterruptedException {
+            if (event.task().slug().startsWith("slow")) {
+                inside.countDown();
+                Thread.sleep(3000);
+            }
+        }
+    }
+
     @TestConfiguration
     static class Config {
+        @Bean
+        Slow slow() {
+            return new Slow();
+        }
+
         @Bean
         @Primary
         MutableClock testClock() {
@@ -121,6 +144,7 @@ class OutboxDeliveryTest {
     @Autowired Healthy healthy;
     @Autowired Flaky flaky;
     @Autowired Doomed doomed;
+    @Autowired Slow slow;
     @Autowired EventDispatcher dispatcher;
     @Autowired TaskEvents events;
     @Autowired TransactionTemplate tx;
@@ -201,5 +225,20 @@ class OutboxDeliveryTest {
         assertThat(healthy.got).isEmpty();
         assertThat(flaky.attempts).isEmpty();
         assertThat(tasks.findById(t.getId()).orElseThrow().getLastDoneAt()).isBefore(clock.instant());
+    }
+
+    /** A sink in the middle of a slow delivery must not hold up claims (their outbox inserts), on any database. */
+    @Test
+    void aSlowSinkDoesNotDelayClaims() throws Exception {
+        Task slowTask = task("slow");
+        Task other = task("other");
+        tx.executeWithoutResult(s -> events.updated(slowTask));
+        assertThat(slow.inside.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        long t0 = System.nanoTime();
+        service.claim(bob, other.getSlug());
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertThat(ms).as("claim while a sink delivers").isLessThan(1500);
+        dispatcher.awaitIdle(10_000);
+        assertThat(healthy.got).extracting(e -> e.task().slug()).contains(other.getSlug());
     }
 }
