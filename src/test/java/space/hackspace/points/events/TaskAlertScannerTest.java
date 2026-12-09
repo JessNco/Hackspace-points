@@ -34,7 +34,9 @@ import space.hackspace.points.spi.PointsEvent;
  * Time-based events: each transition is emitted exactly once even when several "instances" (here: threads sharing
  * one database, each with its own transactions) scan at the same moment. A claim starts a new cycle.
  */
-@SpringBootTest
+// six concurrent scanners, each needing a second connection (REQUIRES_NEW) at a task's first sighting: the test
+// profile's small pool would starve them
+@SpringBootTest(properties = "spring.datasource.hikari.maximum-pool-size=16")
 @ActiveProfiles("test")
 class TaskAlertScannerTest {
 
