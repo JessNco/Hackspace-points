@@ -7,6 +7,8 @@
   // and anonymous pages render no token at all so they don't create a session). Spring checks the header
   // first, then the parameter; both carry a valid (masked) token for the same session.
   document.addEventListener('htmx:configRequest', function (e) {
+    // XHRs default to Accept: */*, which makes Spring Boot render errors (403/404) as JSON; we swap HTML.
+    e.detail.headers['Accept'] = 'text/html';
     if (e.detail.verb === 'get') return;
     var input = document.querySelector('input[name="_csrf"]');
     if (input && input.value) e.detail.headers['X-CSRF-TOKEN'] = input.value;
