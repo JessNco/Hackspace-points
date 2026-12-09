@@ -71,6 +71,17 @@
             <version>1.2.5</version>
         </dependency>
 
+        <!-- events: transactional outbox (JDBC queue channels) and the live-update broadcast, as Spring
+             Integration channels; see README "Events" -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-integration</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.integration</groupId>
+            <artifactId>spring-integration-jdbc</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
@@ -104,9 +115,9 @@
             <scope>runtime</scope>
         </dependency>
         <dependency>
+            <!-- compile scope: the "postgres" broadcast transport LISTENs on a PgConnection -->
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>com.mysql</groupId>

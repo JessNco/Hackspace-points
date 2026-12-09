@@ -28,6 +28,9 @@ spring:
       cleanup-cron: "0 */5 * * * *"
   thymeleaf:
     cache: true
+  integration:
+    jdbc:
+      initialize-schema: never   # Flyway creates INT_CHANNEL_MESSAGE (db/vendor/*/V22__event_channels.sql)
   security:
     oauth2:
       # Browser login (OIDC authorization-code flow). Any OIDC provider works; Keycloak is the reference.
@@ -86,7 +89,23 @@ hackspace:
   # Platform (stream C): events + notification sinks. Everything is off by default. See README "Events".
   events:
     plugin-dir: ${HACKSPACE_PLUGIN_DIR:}          # drop-in EventSink jars (java.util.ServiceLoader)
-    queue-size: 1000                              # per sink; events beyond that are dropped (logged)
+    region: ${HACKSPACE_EVENTS_REGION:hackspace-points}  # rows in INT_CHANNEL_MESSAGE; same on every instance
+    delivery:                                     # transactional outbox -> sinks, at least once (see README)
+      poll-interval: ${HACKSPACE_EVENTS_POLL_INTERVAL:1s}
+      max-attempts: ${HACKSPACE_EVENTS_MAX_ATTEMPTS:8}  # per event and sink, then given up (WARN + metric)
+      initial-backoff: 5s                         # a failing sink pauses (per instance), doubling per failure ...
+      max-backoff: 5m                             # ... up to this
+      retention: 7d                               # queued messages older than this are deleted
+    broadcast:                                    # live updates (SSE) to every instance
+      transport: ${HACKSPACE_EVENTS_BROADCAST:local}  # local (one instance) | jdbc (any DB, polled) | postgres (LISTEN/NOTIFY)
+      poll-interval: ${HACKSPACE_EVENTS_BROADCAST_POLL:1s}  # jdbc; postgres re-reads every 5x this as a fallback
+      lookback: 10s
+      retention: 5m
+    sse:                                          # GET /events (pages) and /api/v1/events
+      enabled: ${HACKSPACE_SSE_ENABLED:true}
+      max-clients: ${HACKSPACE_SSE_MAX_CLIENTS:500}  # per instance; more get 503
+      timeout: 30m                                # streams end after this; browsers reconnect
+      heartbeat: 25s
     scheduler:                                    # time-based events: task.claimable / task.due / task.maxed
       enabled: ${HACKSPACE_EVENTS_SCHEDULER:true}  # safe on every instance (transitions are claimed in the DB)
       interval: ${HACKSPACE_EVENTS_SCAN_INTERVAL:30s}

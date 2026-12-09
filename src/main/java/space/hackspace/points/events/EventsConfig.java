@@ -18,6 +18,7 @@ import space.hackspace.points.events.sinks.LogSink;
 import space.hackspace.points.events.sinks.MqttSink;
 import space.hackspace.points.events.sinks.WebhookSink;
 
+
 /** Built-in sinks (each off unless configured) and the alert scheduler. */
 @Configuration
 @EnableScheduling
@@ -37,14 +38,41 @@ public class EventsConfig {
 
     @Bean
     @Conditional(WebhooksConfigured.class)
-    WebhookSink webhookSink(EventsProperties props, ObjectMapper json) {
-        return new WebhookSink(props.webhooks(), json);
+    EventDispatcher.SinkGroup webhookSinks(EventsProperties props, ObjectMapper json) {
+        return WebhookSink.perHook(props.webhooks(), json);
     }
 
     @Bean
     @ConditionalOnProperty(name = "hackspace.events.scheduler.enabled", havingValue = "true", matchIfMissing = true)
     AlertSchedule alertSchedule(TaskAlertScanner scanner) {
         return new AlertSchedule(scanner);
+    }
+
+    @Bean
+    OutboxCleanup outboxCleanup(EventDispatcher dispatcher) {
+        return new OutboxCleanup(dispatcher);
+    }
+
+    /** Deletes queued deliveries past the retention (e.g. for a sink that was removed from every instance). */
+    static class OutboxCleanup {
+        private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OutboxCleanup.class);
+        private final EventDispatcher dispatcher;
+
+        OutboxCleanup(EventDispatcher dispatcher) {
+            this.dispatcher = dispatcher;
+        }
+
+        @Scheduled(initialDelay = 5, fixedDelay = 60, timeUnit = java.util.concurrent.TimeUnit.MINUTES)
+        void purge() {
+            try {
+                int n = dispatcher.purgeExpired();
+                if (n > 0) {
+                    log.warn("Deleted {} undelivered event message(s) older than the retention", n);
+                }
+            } catch (RuntimeException e) {
+                log.debug("Outbox cleanup failed: {}", e.toString());
+            }
+        }
     }
 
     /** Every instance runs it; the database decides which instance emits each transition. */

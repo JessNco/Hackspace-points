@@ -22,5 +22,11 @@ spring:
 
 hackspace:
   events:
+    # each test application context polls only its own rows: cached contexts share the database
+    region: test-${random.uuid}
+    delivery:
+      poll-interval: 50ms
+      initial-backoff: 100ms
+      max-backoff: 400ms
     scheduler:
       enabled: false   # tests call TaskAlertScanner.scan() directly

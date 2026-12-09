@@ -34,8 +34,10 @@ class MigrationLayoutTest {
             Path a = DB.resolve("vendor").resolve(pair[0]), b = DB.resolve("vendor").resolve(pair[1]);
             assertThat(names(b)).isEqualTo(names(a));
             for (String n : names(a)) {
-                if (pair[0].equals("h2") && n.startsWith("V20__")) {
-                    continue; // Spring Session: LONGVARBINARY vs BYTEA
+                if (pair[0].equals("h2") && (n.startsWith("V20__") || n.startsWith("V22__"))) {
+                    // V20 Spring Session: LONGVARBINARY vs BYTEA; V22 Spring Integration: sequence default,
+                    // BYTEA and the Postgres-only NOTIFY trigger
+                    continue;
                 }
                 assertThat(Files.readString(b.resolve(n))).as(pair[1] + "/" + n).isEqualTo(Files.readString(a.resolve(n)));
             }
@@ -51,6 +53,6 @@ class MigrationLayoutTest {
         }
         assertThat(versions).doesNotHaveDuplicates();
         assertThat(versions.stream().sorted(java.util.Comparator.comparingInt(v -> Integer.parseInt(v.substring(1)))))
-                .containsExactly("V1", "V10", "V11", "V12", "V13", "V20", "V21");
+                .containsExactly("V1", "V10", "V11", "V12", "V13", "V20", "V21", "V22");
     }
 }

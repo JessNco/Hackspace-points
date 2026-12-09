@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import space.hackspace.points.events.EventDispatcher;
 import space.hackspace.points.events.EventsProperties.Format;
 import space.hackspace.points.events.EventsProperties.Webhook;
 import space.hackspace.points.spi.EventSink;
@@ -28,6 +29,10 @@ import space.hackspace.points.spi.PointsEvent;
 /**
  * POSTs events to the configured webhooks: {@code generic} = the event JSON, {@code discord} = {"content": text},
  * {@code slack} = {"text": text}. A failing webhook is logged and doesn't affect the others.
+ * <p>
+ * The app registers one sink per configured webhook ({@link #perHook}, named {@code webhook-<8 hex of the URL's
+ * SHA-256>}), so each webhook has its own delivery queue and retries: one that fails is retried on its own and
+ * the others never receive an event twice because of it.
  */
 public class WebhookSink implements EventSink {
 
@@ -41,10 +46,16 @@ public class WebhookSink implements EventSink {
 
     private final List<Target> hooks;
     private final ObjectMapper json;
+    private final String name;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
     public WebhookSink(List<Webhook> hooks, ObjectMapper json) {
+        this(hooks, json, "webhook");
+    }
+
+    WebhookSink(List<Webhook> hooks, ObjectMapper json, String name) {
+        this.name = name;
         List<Target> ok = new ArrayList<>();
         for (Webhook h : hooks) {
             if (h.url() == null || h.url().isBlank()) {
@@ -70,13 +81,49 @@ public class WebhookSink implements EventSink {
 
     @Override
     public String name() {
-        return "webhook";
+        return name;
+    }
+
+    /** One sink per usable webhook (see the class comment). */
+    public static EventDispatcher.SinkGroup perHook(List<Webhook> hooks, ObjectMapper json) {
+        List<EventSink> sinks = new ArrayList<>();
+        for (Webhook h : hooks) {
+            if (h.url() == null || h.url().isBlank()) {
+                continue;
+            }
+            WebhookSink one = new WebhookSink(List.of(h), json, "webhook-" + shortHash(h.url().trim()));
+            if (!one.hooks.isEmpty()) {
+                sinks.add(one);
+            }
+        }
+        List<EventSink> all = List.copyOf(sinks);
+        return new EventDispatcher.SinkGroup() {
+            @Override
+            public String name() {
+                return "webhooks";
+            }
+
+            @Override
+            public List<EventSink> sinks() {
+                return all;
+            }
+        };
+    }
+
+    static String shortHash(String url) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(d, 0, 4);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override
     public void start(space.hackspace.points.spi.SinkContext context) {
         for (Target t : hooks) {
-            log.info("Webhook {} ({}) for {}", t.redacted(), t.hook().format(),
+            log.info("Webhook {} ({}) as sink '{}' for {}", t.redacted(), t.hook().format(), name,
                     t.hook().events().isEmpty() ? "all events" : t.hook().events());
         }
     }

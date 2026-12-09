@@ -95,13 +95,13 @@ class EventsTest {
 
     @BeforeEach
     void reset() throws Exception {
-        dispatcher.awaitIdle(2000);
+        dispatcher.awaitIdle(5000, "recorder", "service-loaded");
         recorder.events.clear();
         ServiceLoadedSink.EVENTS.clear();
     }
 
     private List<PointsEvent> drain() throws Exception {
-        dispatcher.awaitIdle(5000);
+        dispatcher.awaitIdle(5000, "recorder", "service-loaded");
         return List.copyOf(recorder.events);
     }
 

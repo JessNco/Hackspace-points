@@ -11,9 +11,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
@@ -250,5 +252,23 @@ class SecurityIntegrationTest {
                 .andExpect(jsonPath("$.name").value("bob"))
                 .andExpect(jsonPath("$.canCreate").value(true))
                 .andExpect(jsonPath("$.authorities").value(org.hamcrest.Matchers.hasItem("PERM_MANAGE")));
+    }
+
+    // ---------------------------------------------------------------- live updates (SSE)
+
+    @Test
+    void anonymousMaySubscribeToEventStreamsUnderPublicRead() throws Exception {
+        mvc.perform(get("/events").accept("text/event-stream"))
+                .andExpect(status().isOk()).andExpect(request().asyncStarted())
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        mvc.perform(get("/api/v1/events").accept("text/event-stream"))
+                .andExpect(status().isOk()).andExpect(request().asyncStarted());
+    }
+
+    @Test
+    void apiEventStreamIsDocumented() throws Exception {
+        mvc.perform(get("/api/v1/openapi.json")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"/api/v1/events\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("text/event-stream")));
     }
 }

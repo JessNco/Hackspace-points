@@ -3,6 +3,8 @@ package space.hackspace.points.security;
 import java.util.HashSet;
 import java.util.Set;
 
+import jakarta.servlet.DispatcherType;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -36,6 +38,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
@@ -109,12 +112,14 @@ public class SecurityConfig {
 
         http.securityMatcher("/api/**")
                 .authorizeHttpRequests(a -> {
+                    // the container's re-dispatch of an already authorized async request (SSE stream ending)
+                    a.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll();
                     // API description is never secret
                     a.requestMatchers(HttpMethod.GET, "/api/v1/openapi.json", "/api/v1/openapi.json/**", "/api/docs",
                             "/api/swagger-ui/**").permitAll();
                     if (props.publicRead()) {
-                        a.requestMatchers(HttpMethod.GET, "/api/v1/tasks", "/api/v1/tasks/*", "/api/v1/leaderboard")
-                                .permitAll();
+                        a.requestMatchers(HttpMethod.GET, "/api/v1/tasks", "/api/v1/tasks/*", "/api/v1/leaderboard",
+                                "/api/v1/events").permitAll();
                     }
                     a.anyRequest().authenticated();
                 })
@@ -138,6 +143,8 @@ public class SecurityConfig {
         logout.setPostLogoutRedirectUri("{baseUrl}/");
 
         http.authorizeHttpRequests(a -> {
+                    // the container's re-dispatch of an already authorized async request (SSE stream ending)
+                    a.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll();
                     a.requestMatchers("/css/**", "/js/**", "/favicon.ico", "/error", "/actuator/health").permitAll();
                     // PWA: manifest, icons, service worker, offline page (static, no user data)
                     a.requestMatchers("/manifest.webmanifest", "/sw.js", "/icons/**", "/offline.html")
@@ -148,6 +155,8 @@ public class SecurityConfig {
                         // htmx polling fragments of those same pages
                         a.requestMatchers(HttpMethod.GET, "/fragments/tasks", "/fragments/leaderboards",
                                 "/fragments/task/*/points").permitAll();
+                        // live updates for those pages (server-sent events)
+                        a.requestMatchers(HttpMethod.GET, "/events").permitAll();
                     }
                     a.anyRequest().authenticated();
                 })
@@ -156,11 +165,23 @@ public class SecurityConfig {
                         .userInfoEndpoint(u -> u.oidcUserService(oidcUserService)))
                 // htmx requests get HX-Redirect instead of a login page swapped into a fragment
                 .exceptionHandling(e -> e
-                        .authenticationEntryPoint(HtmxSecurityHandlers.entryPoint(
-                                new LoginUrlAuthenticationEntryPoint("/oauth2/authorization/" + REGISTRATION_ID)))
+                        .authenticationEntryPoint(eventStreamOr(HtmxSecurityHandlers.entryPoint(
+                                new LoginUrlAuthenticationEntryPoint("/oauth2/authorization/" + REGISTRATION_ID))))
                         .accessDeniedHandler(HtmxSecurityHandlers.accessDeniedHandler()))
                 .logout(l -> l.logoutSuccessHandler(logout));
         return http.build();
+    }
+
+    /** An EventSource can't follow a login redirect: the event stream answers 401 instead. */
+    static AuthenticationEntryPoint eventStreamOr(AuthenticationEntryPoint pages) {
+        AuthenticationEntryPoint unauthorized = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
+        return (req, res, ex) -> {
+            if ("/events".equals(req.getRequestURI().substring(req.getContextPath().length()))) {
+                unauthorized.commence(req, res, ex);
+            } else {
+                pages.commence(req, res, ex);
+            }
+        };
     }
 
     /**

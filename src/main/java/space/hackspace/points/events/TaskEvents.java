@@ -9,7 +9,11 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
@@ -23,21 +27,30 @@ import space.hackspace.points.spi.PointsEvent.TaskSnapshot;
 
 /**
  * Publish calls for the domain. Call inside the transaction that makes the change: the event snapshot is taken
- * now, and {@link EventDispatcher} hands it to the sinks only after that transaction commits (nothing is sent for
- * rolled-back changes). Never throws.
+ * now and written to the outbox ({@value EventChannelsConfig#DELIVERY}) in that same transaction, so it is
+ * delivered (by {@link EventDispatcher}, on any instance) if and only if the change commits. If the outbox write
+ * fails, the exception propagates and the change rolls back with it.
+ * <p>
+ * The live update goes to the {@link BroadcastTransport}: database transports write in the same transaction,
+ * in-memory ones after the commit.
  */
 @Component
 public class TaskEvents {
 
     private static final Logger log = LoggerFactory.getLogger(TaskEvents.class);
 
-    private final ApplicationEventPublisher publisher;
+    private final MessageChannel delivery;
+    private final BroadcastTransport broadcast;
+    private final EventCodec codec;
     private final ObjectMapper json;
     private final Clock clock;
     private final String baseUrl;
 
-    public TaskEvents(ApplicationEventPublisher publisher, ObjectMapper json, Clock clock, Environment env) {
-        this.publisher = publisher;
+    public TaskEvents(@Qualifier(EventChannelsConfig.DELIVERY) MessageChannel delivery, BroadcastTransport broadcast,
+                      EventCodec codec, ObjectMapper json, Clock clock, Environment env) {
+        this.delivery = delivery;
+        this.broadcast = broadcast;
+        this.codec = codec;
         this.json = json;
         this.clock = clock;
         String url = env.getProperty("hackspace.public-base-url", "");
@@ -66,10 +79,34 @@ public class TaskEvents {
     }
 
     public void publish(String type, Task t, List<Participant> participants, Integer points) {
+        PointsEvent event;
         try {
-            publisher.publishEvent(build(type, t, participants, points, clock.instant()));
-        } catch (RuntimeException | com.fasterxml.jackson.core.JsonProcessingException e) {
+            event = build(type, t, participants, points, clock.instant());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             log.warn("Could not publish {} for task {}: {}", type, t.getSlug(), e.toString());
+            return;
+        }
+        Message<String> message = codec.toMessage(event);
+        delivery.send(message); // an INSERT on this transaction's connection
+        if (broadcast.transactional()) {
+            broadcast.publish(message);
+        } else if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    broadcastQuietly(message);
+                }
+            });
+        } else {
+            broadcastQuietly(message);
+        }
+    }
+
+    private void broadcastQuietly(Message<String> message) {
+        try {
+            broadcast.publish(message);
+        } catch (RuntimeException e) {
+            log.debug("Live update not sent: {}", e.toString()); // loss is fine: clients re-poll
         }
     }
 
