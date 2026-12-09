@@ -26,6 +26,7 @@ import space.hackspace.points.domain.LeaderboardEntry;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
 import space.hackspace.points.security.Perm;
+import space.hackspace.points.season.SeasonService;
 import space.hackspace.points.service.TaskForm;
 import space.hackspace.points.service.TaskService;
 
@@ -51,9 +52,11 @@ public class ApiController {
     }
 
     private final TaskService service;
+    private final SeasonService seasons;
 
-    public ApiController(TaskService service) {
+    public ApiController(TaskService service, SeasonService seasons) {
         this.service = service;
+        this.seasons = seasons;
     }
 
     @GetMapping("/tasks")
@@ -91,7 +94,12 @@ public class ApiController {
     }
 
     @GetMapping("/leaderboard")
-    List<LeaderboardEntry> leaderboard(@RequestParam(required = false) Integer days) {
+    List<LeaderboardEntry> leaderboard(@RequestParam(required = false) Integer days,
+                                       @RequestParam(required = false) String season) {
+        // season: a label like 2026-Q4 (matching hackspace.season) or "current". Takes precedence over days.
+        if (season != null) {
+            return seasons.leaderboard(seasons.parseOrCurrent(season), 25);
+        }
         return service.leaderboard(days == null ? null : Duration.ofDays(days));
     }
 

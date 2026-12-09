@@ -140,6 +140,7 @@ public class SecurityConfig {
                     a.requestMatchers("/css/**", "/js/**", "/favicon.ico", "/error", "/actuator/health").permitAll();
                     if (props.publicRead()) {
                         a.requestMatchers(HttpMethod.GET, "/", "/t/*").permitAll();
+                        a.requestMatchers(HttpMethod.GET, "/t/*/qr.svg", "/qr", "/kiosk", "/leaderboard", "/calendar.ics").permitAll();
                     }
                     a.anyRequest().authenticated();
                 })

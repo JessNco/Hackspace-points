@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title th:text="|Leaderboard ${selected.label} · Hackspace Points|">Leaderboard</title>
+    <meta name="color-scheme" content="light dark">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/features.css}">
+    <script th:src="@{/js/theme.js}"></script>
+</head>
+<body>
+<header th:replace="~{fragments :: header}"></header>
+<main>
+    <div class="grid">
+        <section>
+            <div class="card">
+                <form method="get" th:action="@{/leaderboard}" class="season-pick">
+                    <h2>🏆 Season <span th:text="${selected.label}">2026-Q4</span></h2>
+                    <span class="spacer"></span>
+                    <label>Season
+                        <select name="season">
+                            <option th:each="s : ${seasons}" th:value="${s.label}" th:text="${s.label}"
+                                    th:selected="${s.equals(selected)}">2026-Q4</option>
+                        </select>
+                    </label>
+                    <button>Show</button>
+                </form>
+                <p class="mut">
+                    <span th:text="${range}">1 Oct 2026 – 31 Dec 2026</span>
+                    (<span th:text="${zone}">Europe/London</span>)<span th:if="${isCurrent}"> · in progress</span>
+                </p>
+                <table class="board">
+                    <tr><th>#</th><th>Who</th><th class="r">Claims</th><th class="r">Points</th></tr>
+                    <tr th:each="r, i : ${board}" th:classappend="${i.count <= 3} ? 'podium'">
+                        <td th:text="${i.count == 1 ? '🥇' : (i.count == 2 ? '🥈' : (i.count == 3 ? '🥉' : i.count))}">1</td>
+                        <td th:text="${r.userName}">alice</td>
+                        <td class="r mut" th:text="${r.count}">3</td>
+                        <td class="r"><b th:text="${r.total}">10</b></td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(board)}"><td colspan="4" class="mut">Nobody has claimed anything this season yet.</td></tr>
+                </table>
+            </div>
+            <div class="card">
+                <h3>Previous seasons' winners</h3>
+                <table class="board">
+                    <tr th:each="w : ${winners}">
+                        <td><a th:href="@{/leaderboard(season=${w.label})}" th:text="${w.label}">2026-Q3</a></td>
+                        <td>🥇 <span th:text="|${w.entries[0].userName} (${w.entries[0].total})|">alice (40)</span></td>
+                        <td class="mut"><th:block th:if="${#lists.size(w.entries) > 1}"
+                                th:text="|🥈 ${w.entries[1].userName} (${w.entries[1].total})|">bob</th:block></td>
+                        <td class="mut"><th:block th:if="${#lists.size(w.entries) > 2}"
+                                th:text="|🥉 ${w.entries[2].userName} (${w.entries[2].total})|">carol</th:block></td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(winners)}"><td class="mut">No finished seasons yet.</td></tr>
+                </table>
+            </div>
+        </section>
+        <aside>
+            <div class="card"><h3>All time</h3>
+                <table>
+                    <tr th:each="r, i : ${allTime}"><td th:text="${i.count}">1</td><td th:text="${r.userName}">alice</td><td class="r" th:text="${r.total}">10</td></tr>
+                    <tr th:if="${#lists.isEmpty(allTime)}"><td class="mut">Nobody yet</td></tr>
+                </table>
+            </div>
+            <div class="card mut">
+                Also: <a th:href="@{/kiosk}">kiosk display</a> ·
+                <a th:href="@{/qr}">QR sheet</a> ·
+                <a th:href="@{/calendar.ics}">calendar (iCal)</a>
+            </div>
+        </aside>
+    </div>
+</main>
+</body>
+</html>

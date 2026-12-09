@@ -23,10 +23,10 @@
             </div>
         </section>
         <aside>
-            <div class="card"><h3>🏆 Last 30 days</h3>
+            <div class="card"><h3><a th:href="@{/leaderboard}" th:text="|🏆 This season (${season.label})|">🏆 This season (2026-Q4)</a></h3>
                 <table>
-                    <tr th:each="r, i : ${month}"><td th:text="${i.count}">1</td><td th:text="${r.userName}">alice</td><td class="r" th:text="${r.total}">10</td></tr>
-                    <tr th:if="${#lists.isEmpty(month)}"><td class="mut">Nobody yet</td></tr>
+                    <tr th:each="r, i : ${seasonBoard}"><td th:text="${i.count}">1</td><td th:text="${r.userName}">alice</td><td class="r" th:text="${r.total}">10</td></tr>
+                    <tr th:if="${#lists.isEmpty(seasonBoard)}"><td class="mut">Nobody yet</td></tr>
                 </table>
             </div>
             <div class="card"><h3>All time</h3>
@@ -45,6 +45,8 @@
                     <tr th:if="${#lists.isEmpty(recent)}"><td class="mut">Nothing done yet</td></tr>
                 </table>
             </div>
+            <div class="card mut"><a th:href="@{/leaderboard}">Leaderboards</a> · <a th:href="@{/kiosk}">Kiosk</a> ·
+                <a th:href="@{/qr}">QR sheet</a> · <a th:href="@{/calendar.ics}">Calendar (iCal)</a></div>
         </aside>
     </div>
 </main>

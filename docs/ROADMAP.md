@@ -137,7 +137,7 @@ answered in the second, but it's clearly wanted.
 - Add a service worker that caches **static assets only**, with an offline fallback page. **Never cache authenticated
   HTML or API responses.**
 
-**B3. Kiosk / "big alerty thing".** A `/kiosk` wall display:
+**B3. Kiosk / "big alerty thing".** DONE by stream D (see "Stream D: done" below). A `/kiosk` wall display:
 - huge tiles sorted by urgency
 - maxed and overdue tasks highlighted or flashing
 - a QR code per urgent task to scan and claim
@@ -146,7 +146,7 @@ answered in the second, but it's clearly wanted.
 
 Q: should it work anonymously (public-read) or need a kiosk login? Default: public-read.
 
-**B4. QR sheet generator.**
+**B4. QR sheet generator.** DONE by stream D (see "Stream D: done" below).
 - ZXing core 3.5.4, rendering SVG by hand from the BitMatrix.
 - `/t/{slug}/qr.svg` plus a printable `/qr` sheet: a grid of cards with QR, name, interval and a short URL, with print CSS.
 - Pick tasks and size per sheet.
@@ -240,11 +240,61 @@ Open questions / follow-ups:
 - Acceptance: two app instances on different ports against one Postgres (podman). Log in via instance A and claim via
   instance B. This also closes "Postgres untested".
 
-**C4. Seasonal leaderboards + iCal.**
+**C4. Seasonal leaderboards + iCal.** DONE by stream D (see "Stream D: done" below).
 - Seasons are computed from dates (no table). `hackspace.season = QUARTER|MONTH|YEAR` (Q: default QUARTER?).
   Add a season selector, previous-season winners, and keep all-time.
 - `/calendar.ics`: RFC 5545 (CRLF, line folding, escaping), one VEVENT per task at its next due time, optionally a
   "claimable from" event. Public when public-read.
+
+### Stream D: done (2026-12-09, branch `stream-d`)
+
+D owned B3, B4 and C4 (they moved out of streams B and C).
+
+- **Seasons (C4):** `season/Season` computes the season from dates (no table). Config: `hackspace.season`
+  (`QUARTER` default | `MONTH` | `YEAR`) and `hackspace.timezone` (default `Europe/London`). Ranges are half-open and
+  roll over at local midnight, BST included. The index sidebar shows "This season (2026-Q4)" in place of "Last 30 days".
+  `/leaderboard` has a season selector, previous seasons' podiums and all-time. `GET /api/v1/leaderboard?season=2026-Q4|current`
+  is additive: `days` still works, `season` wins if both are given, and a bad label gives 400. The queries live in
+  `season/SeasonCompletions` (a separate repository), so `CompletionRepository` and `TaskService` are untouched.
+- **QR (B4):** ZXing core 3.5.4. `qr/QrSvg` writes the SVG by hand from the module matrix: black on white, with a
+  4-module quiet zone (not `currentColor`, because inverted codes scan badly). Routes: `/t/{slug}/qr.svg` and `/qr`
+  (tasks, size S/M/L = 30/45/65 mm shrunk to fit the cell, 1/2/4/6/8/9/12/20 cards per page, A4 print CSS, dashed cut lines).
+  `web/PublicUrls`: `hackspace.public-base-url`, else the request URL (forwarded headers). The task page links to its
+  QR code and print sheet.
+- **Kiosk (B3):** `/kiosk`. Tiles are sorted by due ratio. Overdue tiles get a red edge and a QR code; maxed tiles are
+  solid red and pulse, with a static outline under `prefers-reduced-motion`. There's a season leaderboard and the local
+  "updated" time. Meta refresh defaults to 30 s (`?refresh=10..600`); B can swap in htmx later.
+- **iCal (C4):** `/calendar.ics`. One VEVENT per task at `lastDoneAt + interval`. All times are UTC, so there's no
+  VTIMEZONE. `UID = due-<slug>@<public host>`, DTSTAMP comes from the clock, and lines use CRLF with 75-octet
+  UTF-8-safe folding and TEXT escaping.
+- **Access:** all five routes are public with public-read, otherwise they need login (one additive line in
+  `SecurityConfig`). CSS is in a new `static/css/features.css`; D's templates have their own `<head>`, so the shared
+  `head` fragment is untouched.
+- **Shared-file edits:** `pom.xml` (zxing), `application.yml` (3 keys), `fragments.html` (one header link),
+  `index.html` (season heading plus a links card), `task.html` (QR/print links on the permalink line, outside the claim
+  block), `UiController`/`ApiController` (season wiring), `SecurityConfig` (one matcher line), and `dev/e2e/scenario.mjs`
+  line 74 (its "Last 30 days" check now matches the season heading).
+- **Tests:** `SeasonTest` (boundaries, BST, year rollover, labels), `QrSvgTest` (rasterises the emitted SVG and
+  decodes it with ZXing's reader), `TaskCalendarTest` plus a strict test parser (CRLF, folding at every emoji
+  alignment, escaping, round-trip), `FeaturePagesIntegrationTest` and `PrivateReadIntegrationTest` (pages with
+  public-read on and off, forwarded headers, `public-base-url`). Browser: `dev/e2e/pages.mjs` (30 checks; it seeds
+  two 1-minute tasks and waits about 75 s).
+
+Deviations / open questions:
+- **"Claimable from" iCal event skipped:** `Task.claimableAt()` isn't on this branch. Once A's A1 is merged, add a
+  second VEVENT (`UID claimable-<slug>@…`) in `ical/TaskCalendar`.
+- **Overdue tasks' calendar events sit in the past**, at their real due time. An "overdue: still open" all-day event
+  for today might be more useful. Q.
+- **Calendar with public-read off** needs a login that calendar apps can't do. Possible fix: a per-user secret feed
+  token. Q.
+- **UIDs use the host:** without `public-base-url`, accessing the app via two hostnames gives two sets of UIDs. Set
+  `public-base-url` in production.
+- **Kiosk "urgent" = overdue** (ratio ≥ 1). After A1's curves land, consider "claimable and ≥ base points".
+- `/qr` is public under public-read (it only shows public task URLs). Restrict it to managers if wanted. Q.
+- **htmx note for stream B:** D's pages (`/leaderboard`, `/qr`, `/kiosk`) have their own `<head>` with
+  `css/features.css` (and the kiosk's meta refresh). If `hx-boost` only swaps body/title, boosted navigation to them
+  arrives unstyled: either add `features.css` to the shared head fragment or `hx-boost="false"` those links. Please confirm.
+- `pastWinners` runs one query per past season (capped at 40). Fine at hackspace scale.
 
 ## P2: agreed, later
 

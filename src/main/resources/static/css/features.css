@@ -1,0 +1,88 @@
+/* Stream D pages: leaderboard, kiosk, QR sheet. Builds on the theme variables in app.css. */
+
+/* ---------- leaderboard */
+.season-pick { display: flex; gap: 12px; align-items: center; flex-wrap: wrap }
+.season-pick h2 { margin: 0 }
+table.board th { text-align: left; padding: 4px 6px; color: var(--mut); font-weight: 600; font-size: .9rem;
+                 border-bottom: 1px solid var(--line) }
+table.board th.r { text-align: right }
+table.board tr.podium td { font-size: 1.08rem }
+
+/* ---------- QR sheet: a white "paper" preview on screen, plain A4 pages in print */
+.qr-choose { display: flex; flex-wrap: wrap; gap: 6px 18px; border: 1px solid var(--line); border-radius: 6px }
+.qr-choose label { white-space: nowrap }
+.qr-body .row label { display: flex; gap: 6px; align-items: center }
+.qr-sheet { --cols: 2; --rows: 3; --qr: 45mm; padding: 0 20px 40px; overflow-x: auto }
+.qr-page { width: 190mm; height: 276mm; margin: 0 auto 20px; background: #fff; color: #000;
+           display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr);
+           box-shadow: 0 0 0 10mm #fff, 0 0 0 calc(10mm + 1px) var(--line) }
+.qr-card { outline: 1px dashed #8a8a8a; outline-offset: -.5px; padding: 3mm; overflow: hidden;
+           display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+           font-family: system-ui, sans-serif; color: #000 }
+.qr-code { width: var(--qr); height: var(--qr); flex: none }
+.qr-code svg { display: block; width: 100%; height: 100% }
+.qr-name { font-weight: 700; font-size: 13pt; line-height: 1.15; margin-top: 2mm }
+.qr-meta { font-size: 9pt; color: #333 }
+.qr-url { font: 8.5pt ui-monospace, monospace; color: #333; word-break: break-all }
+.qr-page + .qr-page { margin-top: calc(20mm + 20px) }
+@page { size: A4 portrait; margin: 10mm }
+@media print {
+  header, .no-print { display: none !important }
+  :root, :root[data-theme] { color-scheme: light !important }
+  html, body { background: #fff !important; color: #000 !important; print-color-adjust: exact }
+  .qr-sheet { padding: 0; overflow: visible }
+  .qr-page { margin: 0; box-shadow: none; break-after: page; break-inside: avoid }
+  .qr-page + .qr-page { margin-top: 0 }
+  .qr-page:last-child { break-after: auto }
+}
+
+/* ---------- kiosk: readable from across the room */
+body.kiosk { font-size: clamp(16px, 1.25vw, 28px); min-height: 100vh }
+.k-top { display: flex; align-items: center; gap: 1.2em; padding: .6em 1.2em; background: var(--card);
+         border-bottom: 1px solid var(--line) }
+.k-brand { font-weight: 800; font-size: 1.5em }
+.k-alert { font-weight: 800; font-size: 1.5em; color: var(--bad) } .k-alert.ok { color: var(--ok) }
+.k-time { color: var(--mut); font-size: 1.1em; font-variant-numeric: tabular-nums }
+.k-wrap { display: grid; grid-template-columns: 1fr minmax(14em, 22%); gap: 1em; padding: 1em }
+@media (max-width: 900px) { .k-wrap { grid-template-columns: 1fr } }
+.k-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22em), 1fr)); gap: 1em;
+           align-content: start }
+.k-tile { background: var(--card); border: 1px solid var(--line); border-left: .45em solid var(--ok);
+          border-radius: .6em; padding: .8em 1em; display: flex; flex-wrap: wrap; gap: .6em 1em; align-items: center }
+.k-main { flex: 1; min-width: 10em }
+.k-name { font-size: 1.7em; font-weight: 800; line-height: 1.1 }
+.k-status { font-size: 1.15em; color: var(--mut); margin-top: .2em }
+.k-every { font-size: .95em; color: var(--mut); margin-top: .3em }
+.k-tile .bar { height: .5em; border-radius: .25em }
+.k-pts { font-size: 3.6em; font-weight: 800; color: var(--acc); line-height: 1; font-variant-numeric: tabular-nums;
+         text-align: right }
+.k-pts small { display: block; font-size: .28em; font-weight: 600; color: var(--mut); text-transform: uppercase;
+               letter-spacing: .08em }
+.k-qr { margin: 0; flex-basis: 100%; display: flex; align-items: center; gap: .8em }
+.k-qr > div { width: 8.5em; height: 8.5em; flex: none }
+.k-qr svg { display: block; width: 100%; height: 100%; border-radius: .3em }
+.k-qr figcaption { font-size: 1.2em; font-weight: 700 }
+/* overdue: red edge, red points */
+.k-tile.urgent { border-color: var(--bad); border-left-color: var(--bad); box-shadow: 0 0 0 2px var(--bad) }
+.k-tile.urgent .k-pts, .k-tile.urgent .k-status { color: var(--bad) }
+/* maxed out: solid red tile that pulses */
+.k-tile.maxed { background: color-mix(in srgb, var(--bad) 82%, #000); border-color: var(--bad); color: var(--bad-fg);
+                animation: k-pulse 1.4s ease-in-out infinite }
+.k-tile.maxed .k-pts, .k-tile.maxed .k-status, .k-tile.maxed .k-every, .k-tile.maxed .k-pts small,
+.k-tile.maxed .k-qr figcaption { color: var(--bad-fg) }
+.k-tile.maxed .bar { background: rgba(255, 255, 255, .3) } .k-tile.maxed .bar > i { background: var(--bad-fg) }
+@keyframes k-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--bad); filter: brightness(1) }
+  50% { box-shadow: 0 0 0 .5em color-mix(in srgb, var(--bad) 35%, transparent); filter: brightness(1.15) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-tile.maxed { animation: none; box-shadow: 0 0 0 .3em var(--fg) }
+}
+.k-board { background: var(--card); border: 1px solid var(--line); border-radius: .6em; padding: .8em 1em;
+           align-self: start }
+.k-board h2 { font-size: 1.6em; margin: 0 0 .4em }
+.k-board ol { margin: 0; padding-left: 1.6em; font-size: 1.35em }
+.k-board li { padding: .2em 0; border-bottom: 1px solid var(--line) }
+.k-board li b { float: right; color: var(--acc); font-variant-numeric: tabular-nums }
+.k-board li:first-child { font-size: 1.2em; font-weight: 700 }
+.k-empty { color: var(--mut); font-size: 1.15em }

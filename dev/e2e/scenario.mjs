@@ -71,7 +71,7 @@ try {
   check('alice: flash gone on reload', !(await b.text()).includes('Nice one'));
   await b.goto(APP + '/');
   t = await b.text();
-  check('alice: leaderboard + recent show alice', /Last 30 days[\s\S]*alice/.test(t) && /Recently done[\s\S]*alice/.test(t));
+  check('alice: leaderboard + recent show alice', /This season \(\d{4}-Q[1-4]\)[\s\S]*alice/.test(t) && /Recently done[\s\S]*alice/.test(t));
   check('alice: still no "+ New task"', !t.includes('+ New task'));
   await shot(b, 'index-alice');
   await b.goto(APP + '/new');

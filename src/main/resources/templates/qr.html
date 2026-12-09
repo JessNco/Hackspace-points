@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>QR sheet · Hackspace Points</title>
+    <meta name="color-scheme" content="light dark">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/features.css}">
+    <script th:src="@{/js/theme.js}"></script>
+</head>
+<body class="qr-body">
+<header th:replace="~{fragments :: header}"></header>
+<main class="no-print">
+    <div class="card">
+        <h2>🖨️ QR sheet</h2>
+        <p class="mut">Print these and stick them on the bins, the kettle, the laser cutter… Each code opens the task's
+            permanent page, where members can claim it. Prints on A4 with dashed cut lines.</p>
+        <form method="get" th:action="@{/qr}" class="stack">
+            <fieldset class="qr-choose">
+                <legend>Tasks</legend>
+                <label th:each="c : ${choices}"><input type="checkbox" name="task" th:value="${c.slug}"
+                        th:checked="${c.selected}"> <span th:text="${c.name}">Empty the bins</span></label>
+                <span th:if="${#lists.isEmpty(choices)}" class="mut">No tasks yet.</span>
+            </fieldset>
+            <div class="row">
+                <label>QR size
+                    <select name="size">
+                        <option th:each="s : ${sizes}" th:value="${s}" th:selected="${s == size}"
+                                th:text="|${s} (${s.mm} mm)|">M</option>
+                    </select>
+                </label>
+                <label>Cards per page
+                    <select name="perPage">
+                        <option th:each="n : ${layouts}" th:value="${n}" th:selected="${n == perPage}" th:text="${n}">6</option>
+                    </select>
+                </label>
+                <button>Update</button>
+                <button type="button" onclick="window.print()">Print…</button>
+            </div>
+        </form>
+        <p class="mut" th:text="|${cardCount} card(s) on ${#lists.size(pages)} page(s). No JavaScript? Use your browser's Print.|">3 cards</p>
+    </div>
+</main>
+<div class="qr-sheet" th:style="${sheetStyle}">
+    <section class="qr-page" th:each="page : ${pages}">
+        <div class="qr-card" th:each="c : ${page}">
+            <div class="qr-code" th:utext="${c.svg}"></div>
+            <div class="qr-name" th:text="${c.name}">Empty the bins</div>
+            <div class="qr-meta" th:text="|${c.every} · up to ${c.maxPoints} pts|">every week · up to 30 pts</div>
+            <div class="qr-url" th:text="${c.shortUrl}">points.example.org/t/bins</div>
+        </div>
+    </section>
+</div>
+</body>
+</html>

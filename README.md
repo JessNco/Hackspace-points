@@ -9,14 +9,23 @@ and optionally Keycloak UMA if you're feeling silly.
   and the timer resets. Claims run under a row lock, so two people can't both take the same pot.
 - **Per-task URLs:** each task has a permanent URL, `/t/<slug>`, which works on a QR code stuck on the bin.
   Renaming a task never changes its URL.
-- **Front page:** tasks sorted by current points, leaderboards (30 days / all time) and recent activity.
+- **Front page:** tasks sorted by current points, leaderboards (this season / all time) and recent activity.
   Leaderboards group by the IdP's `sub`, so renaming yourself doesn't split your score.
+- **Seasons:** leaderboards reset every quarter (or month/year, `HACKSPACE_SEASON`), rolling over at local midnight
+  in `HACKSPACE_TIMEZONE`. `/leaderboard` has a season selector, previous seasons' winners and all-time.
+- **Kiosk:** `/kiosk` is a wall display: big tiles, most urgent first; overdue tiles turn red and show a QR code to
+  scan and claim, maxed-out tiles pulse (not with reduced motion). Refreshes every 30 s (`?refresh=10..600`).
+- **QR codes:** `/t/<slug>/qr.svg` per task, and `/qr` builds a printable A4 sheet (pick tasks, QR size, cards per
+  page; dashed cut lines). Codes are black on white with a quiet zone, so they scan from any theme and on paper.
+- **Calendar:** `/calendar.ics` is an iCal feed with one event per task at its next due time. Subscribe to it from
+  your calendar app.
 
 ## Auth model
 
 | Path | How you authenticate |
 |---|---|
 | `/`, `/t/**`, `/new` (HTML) | OIDC authorization-code login (session + CSRF). `GET /` and `GET /t/<slug>` are public unless `HACKSPACE_PUBLIC_READ=false`. |
+| `/kiosk`, `/leaderboard`, `/qr`, `/t/<slug>/qr.svg`, `/calendar.ics` | Public with public-read, otherwise login (calendar apps can't log in, so the feed needs public-read). |
 | `/api/v1/**` (JSON) | `Authorization: Bearer <JWT>` from the same issuer. Stateless; session cookies are ignored. |
 | `/metrics` (Prometheus text) | Public when public-read, otherwise bearer JWT. |
 | `/actuator/**` | Only on the management port (`MANAGEMENT_PORT`, loopback by default), no auth. |
@@ -102,6 +111,9 @@ Tests: `mvn test` (no IdP needed).
 | `HACKSPACE_EVENTS_LOG` | `false` | Log every event as JSON |
 | `HACKSPACE_MQTT_ENABLED` | `false` | MQTT sink. Also `HACKSPACE_MQTT_URI` (`tcp://localhost:1883`), `_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_TOPIC_PREFIX` (`hackspace/points`), `_QOS` (`1`), `_RETAIN_STATE` (`false`) |
 | `HACKSPACE_EVENTS_WEBHOOKS_<n>_URL` / `_FORMAT` / `_EVENTS` | – / `generic` | Webhooks; format `generic`, `discord` or `slack`; events = comma-separated types (empty = all) |
+| `HACKSPACE_PUBLIC_BASE_URL` | – | Absolute base for QR codes and calendar links, e.g. `https://points.example.org`. Empty = from the request (X-Forwarded-* honoured) |
+| `HACKSPACE_SEASON` | `QUARTER` | Leaderboard season: `QUARTER` (2026-Q4), `MONTH` (2026-11) or `YEAR` (2026) |
+| `HACKSPACE_TIMEZONE` | `Europe/London` | Seasons roll over at local midnight here; kiosk shows local time |
 
 The schema is managed by Flyway (`src/main/resources/db/migration`, plus vendor-specific scripts in `db/vendor/{h2,postgresql}`).
 
@@ -230,7 +242,7 @@ OpenAPI spec: `/api/v1/openapi.json`, interactive docs: `/api/docs`. Within v1 f
 
 | | Permission |
 |---|---|
-| `GET /api/v1/tasks`, `GET /api/v1/tasks/{slug}`, `GET /api/v1/leaderboard?days=30` | public (if public-read) |
+| `GET /api/v1/tasks`, `GET /api/v1/tasks/{slug}`, `GET /api/v1/leaderboard?days=30` or `?season=2026-Q4` (or `current`) | public (if public-read) |
 | `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}` | manage |
 | `PUT /api/v1/tasks/{slug}` | manage |
 | `DELETE /api/v1/tasks/{slug}` | delete |

@@ -23,7 +23,8 @@
         <p th:if="${user != null and !canClaim}" class="mut">You don't have permission to claim this task.</p>
 
         <p class="mut">Permanent link (print it / QR it):
-            <a th:href="@{/t/{s}(s=${task.slug})}" th:text="@{/t/{s}(s=${task.slug})}">/t/bins</a></p>
+            <a th:href="@{/t/{s}(s=${task.slug})}" th:text="@{/t/{s}(s=${task.slug})}">/t/bins</a>
+            · <a th:href="@{/t/{s}/qr.svg(s=${task.slug})}">QR code</a> · <a th:href="@{/qr(task=${task.slug})}">print</a></p>
     </div>
 
     <div class="card"><h3>History</h3>
