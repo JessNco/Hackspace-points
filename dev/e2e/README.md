@@ -43,4 +43,6 @@ node --experimental-websocket --no-warnings dev/e2e/htmx.mjs   # right after the
 `htmx.mjs` checks the JS-only behaviour: boosted navigation without a reload, polling that updates points after
 out-of-band API claims (it uses `tok.sh`), claim and delete via htmx, the boosted 403 page, an expired session
 turning into a full-page reload, and the PWA (manifest and installability via CDP, service worker, cache contents,
-offline page). It takes about 1.5 minutes, because it waits for real 20 s polls.
+offline page). It takes about 2.5 minutes, because it waits for real 20 s polls and for dead time: it waits until
+"Water the plants" is claimable before each out-of-band claim, and creates two tasks of its own (as bob) for the
+in-browser claims, which land on the celebration page (`/t/<slug>/done/<id>`).

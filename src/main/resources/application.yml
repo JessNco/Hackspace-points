@@ -113,12 +113,14 @@ springdoc:
   paths-to-match: /api/v1/**
 
 # Platform (stream C): actuator on its own port, loopback only (no auth there: keep it off the public network).
-# Everything (JVM, HTTP, DB pool, sessions, events, task metrics) at :9090/actuator/prometheus.
+# Everything (JVM, HTTP, DB pool, sessions, events, task metrics) at :9190/actuator/prometheus.
 # The main port only serves task metrics, at /metrics (public when public-read).
+hackspace.management-address: ${MANAGEMENT_ADDRESS:127.0.0.1}
 management:
   server:
-    port: ${MANAGEMENT_PORT:9090}          # -1 disables the management HTTP server
-    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
+    port: ${MANAGEMENT_PORT:9190}          # -1 disables the management HTTP server
+    # address: set from hackspace.management-address above, only when the port is separate
+    # (Boot refuses to start with a management address on the main port; see SamePortManagementAddress)
   endpoints:
     web:
       exposure:

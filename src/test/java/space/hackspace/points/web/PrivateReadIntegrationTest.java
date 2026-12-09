@@ -3,6 +3,7 @@ package space.hackspace.points.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -53,6 +54,18 @@ class PrivateReadIntegrationTest {
         mvc.perform(get(path.replace("SLUG", task().getSlug()))
                         .with(oidcLogin().idToken(t -> t.subject("dave-sub").claim("preferred_username", "dave"))))
                 .andExpect(status().isOk());
+    }
+
+    /** Logged-in responses must never be cached: no shared cache may hand them to anonymous users. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/calendar.ics", "/t/SLUG/qr.svg"})
+    void loggedInResponsesAreNotStored(String path) throws Exception {
+        mvc.perform(get(path.replace("SLUG", task().getSlug()))
+                        .with(oidcLogin().idToken(t -> t.subject("dave-sub").claim("preferred_username", "dave"))))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("no-store"),
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("max-age=3")))));
     }
 
     @Test

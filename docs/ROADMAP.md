@@ -30,7 +30,7 @@ scheduled. **Q** = open question for the humans: make a sensible default, note i
 - springdoc **3.x is Spring Boot 4 only**. Use **springdoc 2.10.1** (built on Boot 3.5.16).
 - Defining your own `PrometheusMeterRegistry` bean makes Boot's Prometheus auto-config back off (see P1 metrics).
 - `@SpringBootTest` disables metrics export (no `/actuator/prometheus`) unless the test has `@AutoConfigureObservability`.
-- Actuator lives on `MANAGEMENT_PORT` (default 9090). Two instances on one host need different management ports.
+- Actuator lives on `MANAGEMENT_PORT` (default 9190; it was 9090 until the post-merge fixes, which clashed with Cockpit and Prometheus). Two instances on one host need different management ports.
 - Don't `mvn package` while an app is running from `target/*.jar`: it overwrites the jar under the JVM.
 
 ## Decisions already made (by the user)
@@ -340,7 +340,7 @@ Open questions / follow-ups:
 
 **C2. Metrics.**
 - Add `micrometer-registry-prometheus`.
-- Management server on its own port (`MANAGEMENT_PORT`, default 9090, bound to 127.0.0.1) exposing `prometheus`,
+- Management server on its own port (`MANAGEMENT_PORT`, default 9090 at the time, now 9190, bound to 127.0.0.1) exposing `prometheus`,
   `health`, `info` and `metrics`: **all** app + JVM + task metrics.
 - Public `GET /metrics` on the main port exposing **only task metrics** (`hackspace_task_points{task}`,
   `…_due_ratio`, `…_claimable`, `hackspace_claims_total{task}`, `hackspace_points_awarded_total`).
@@ -413,6 +413,34 @@ Deviations / open questions:
   `css/features.css` (and the kiosk's meta refresh). If `hx-boost` only swaps body/title, boosted navigation to them
   arrives unstyled: either add `features.css` to the shared head fragment or `hx-boost="false"` those links. Please confirm.
 - `pastWinners` runs one query per past season (capped at 40). Fine at hackspace scale.
+
+## Post-merge fixes (2026-12-09, branch `integration-fixes`)
+
+Known issues after merging streams A–D, each fixed in its own commit with a test:
+
+1. **QR/calendar caching:** `Cache-Control: max-age=…, private` with public-read, `no-store` without (was public
+   `max-age`, which also dropped Spring Security's no-store). README recommends `HACKSPACE_PUBLIC_BASE_URL` in production.
+2. **Slack/Discord injection:** names are escaped (`& < >` for Slack; markdown, `<` and `@` for Discord, plus
+   `allowed_mentions: {parse: []}`).
+3. **Webhook secrets in logs:** URLs are parsed once; malformed ones are skipped and logged as `scheme://host/…` only.
+4. **Actuator on the main port** (`MANAGEMENT_PORT == PORT`): prometheus/metrics/info need the admin permission
+   (`PERM_DELETE`); health and `/healthz` stay public. That mode also **failed to start** (Boot rejects a management
+   address without a separate port, and `application.yml` always sets one), so the address is now dropped in that case.
+5. **Alert scanner stale events:** the CAS `UPDATE` also requires `task.last_done_at` to be unchanged.
+6. **Scanner noise:** `task.claimable` only for tasks with a configured dead time > 0.
+7. **Claims metric:** `hackspace_claims_total` counts claim groups, not participant rows.
+8. **iCal:** due events use `Task.dueAt()` (due-date overrides), plus a `claimable-<slug>@host` event while a
+   configured dead time is running.
+9. **Celebration season:** total, claim count and rank come from `SeasonService` (`HACKSPACE_SEASON`), so they agree with
+   the index and `/leaderboard`. The season is named "Q4 2026", "December 2026" or "2026".
+10. **htmx e2e:** waits out dead time, claims its own tasks and expects the celebration page.
+11. **Management port default 9190** (9090 clashes with Cockpit and Prometheus).
+
+Verified: `mvn test` 160 tests green (142 before). On :8082 with a fresh H2 DB: `seed.sh`, then `scenario.mjs` 62/62,
+then `htmx.mjs` 38/38. Same-port mode (`PORT=MANAGEMENT_PORT=8082`) checked with real Keycloak tokens: prometheus,
+metrics and info gave 401 anonymous, 403 for alice and 200 for carol; health was 200 for everyone.
+`MANAGEMENT_ADDRESS` now goes through `hackspace.management-address` plus `metrics/SamePortManagementAddress`
+(an `EnvironmentPostProcessor`), because Boot refuses any management address on the main port.
 
 ## P2: agreed, later
 

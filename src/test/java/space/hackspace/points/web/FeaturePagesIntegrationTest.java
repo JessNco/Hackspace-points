@@ -119,6 +119,8 @@ class FeaturePagesIntegrationTest {
         Task t = task("Empty the bins");
         String svg = mvc.perform(get("/t/" + t.getSlug() + "/qr.svg")).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", containsString("image/svg+xml")))
+                // browser-only: a shared cache must not keep a QR code built from a (forgeable) forwarded host
+                .andExpect(header().string("Cache-Control", "max-age=3600, private"))
                 .andReturn().getResponse().getContentAsString();
         assertThat(QrDecode.decode(svg)).isEqualTo("http://localhost/t/" + t.getSlug());
 
@@ -156,6 +158,7 @@ class FeaturePagesIntegrationTest {
                         .header("X-Forwarded-Host", "points.example.net"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", containsString("text/calendar")))
+                .andExpect(header().string("Cache-Control", "max-age=300, private"))
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         ICalParser.Component cal = ICalParser.parse(ics);
         ICalParser.Component ev = cal.children().stream()
@@ -167,6 +170,26 @@ class FeaturePagesIntegrationTest {
                 NOW.minus(Duration.ofDays(399))));
         assertThat(ev.get("DTSTAMP")).isEqualTo("20260601T120000Z");
         assertThat(ev.get("URL")).isEqualTo("https://points.example.net/t/" + t.getSlug());
+    }
+
+    @Test
+    void calendarUsesDueOverridesAndShowsRunningDeadTime() throws Exception {
+        String slug = uniq("cal-milk");
+        Task milk = new Task(slug, "Cal milk", "", Duration.ofDays(1), 10, 3, NOW, "seed");
+        milk.configureRamp(space.hackspace.points.domain.Curve.LOGISTIC, Duration.ofHours(2), 6, 1);
+        milk.markDone(NOW, NOW.plus(Duration.ofDays(3))); // a use-by date three days out
+        tasks.save(milk);
+        Task plain = task("Cal plain"); // no configured dead time: never a claimable event
+        String ics = mvc.perform(get("/calendar.ics")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        var events = ICalParser.parse(ics).children();
+        ICalParser.Component due = events.stream().filter(c -> ("due-" + slug + "@localhost").equals(c.get("UID")))
+                .findFirst().orElseThrow();
+        assertThat(due.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(NOW.plus(Duration.ofDays(3))));
+        ICalParser.Component claimable = events.stream()
+                .filter(c -> ("claimable-" + slug + "@localhost").equals(c.get("UID"))).findFirst().orElseThrow();
+        assertThat(claimable.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(NOW.plus(Duration.ofHours(2))));
+        assertThat(events).noneMatch(c -> ("claimable-" + plain.getSlug() + "@localhost").equals(c.get("UID")));
     }
 
     // ---------------------------------------------------------------- D2 kiosk

@@ -37,6 +37,7 @@ class MetricsSplitTest {
     @Autowired TaskRepository tasks;
     @Autowired TaskService service;
     @Autowired TaskMetrics metrics;
+    @Autowired space.hackspace.points.domain.MemberRepository members;
 
     final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
@@ -66,6 +67,27 @@ class MetricsSplitTest {
         body.lines().filter(l -> !l.startsWith("#") && !l.isBlank())
                 .forEach(l -> assertThat(l).startsWith("hackspace_"));
         assertThat(body).doesNotContain("jvm_", "process_", "http_server_", "hikaricp_", "hackspace_events");
+    }
+
+    /** A joint claim is one completion row per participant, but one claim. Points still add up over all rows. */
+    @Test
+    void jointClaimCountsOnce() throws Exception {
+        Instant twoDaysAgo = Instant.now().minus(Duration.ofDays(2));
+        Task warmup = tasks.save(new Task("metrics-warmup", "Warmup", "", Duration.ofDays(1), 10, 3, twoDaysAgo,
+                "seed"));
+        Task joint = tasks.save(new Task("metrics-joint", "Joint", "", Duration.ofDays(1), 10, 3, twoDaysAgo,
+                "seed"));
+        // co-claimers must have claimed something themselves first
+        members.save(new space.hackspace.points.domain.Member("metrics-bob", "metrics-bob", Instant.now()));
+        service.claim(new TestingAuthenticationToken("metrics-bob", "x", "PERM_CLAIM"), warmup.getSlug());
+        var r = service.claim(new TestingAuthenticationToken("metrics-alice", "x", "PERM_CLAIM"), joint.getSlug(),
+                new space.hackspace.points.service.ClaimRequest(java.util.List.of("metrics-bob"), java.util.Map.of()));
+        assertThat(r.participants()).hasSize(2); // two completion rows, one claim
+        metrics.refresh();
+
+        String body = get(port, "/metrics").body();
+        assertThat(body).contains("hackspace_claims_total{task=\"metrics-joint\"} 1.0",
+                "hackspace_task_points_awarded_total{task=\"metrics-joint\"} 20.0");
     }
 
     @Test

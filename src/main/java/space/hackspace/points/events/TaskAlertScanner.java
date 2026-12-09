@@ -24,9 +24,13 @@ import space.hackspace.points.spi.PointsEvent;
  * {@code task.maxed} (points at the cap).
  * <p>
  * Safe with any number of instances: the state lives in {@code task_alert}, and each transition is claimed with a
- * compare-and-set {@code UPDATE ... WHERE task_id = ? AND cycle_start = <old> AND level = <old>}. Only the
- * instance whose UPDATE changes the row emits; the event is published in the same transaction, so it goes out
- * only if the claim commits.
+ * compare-and-set {@code UPDATE ... WHERE task_id = ? AND cycle_start = <old> AND level = <old>}, which also requires
+ * the task's {@code last_done_at} to still be the one the level was computed from (a claim committed between the
+ * read and the UPDATE makes it fail, so no stale due/maxed). Only the instance whose UPDATE changes the row emits;
+ * the event is published in the same transaction, so it goes out only if the claim commits.
+ * <p>
+ * {@code task.claimable} is only announced for tasks with a configured dead time: the one-minute double-press
+ * floor alone is not worth a notification after every claim.
  * <p>
  * Tasks are tracked from the first scan that sees them: levels already reached at that point are recorded without
  * announcing them (no flood of alerts when this is first deployed).
@@ -49,6 +53,8 @@ public class TaskAlertScanner {
     private final Clock clock;
     private final TransactionTemplate tx;
     private final TransactionTemplate newTx;
+    /** Test seam: runs between reading the state and the compare-and-set UPDATE. */
+    volatile java.util.function.LongConsumer beforeCompareAndSet = id -> { };
 
     public TaskAlertScanner(TaskRepository tasks, JdbcTemplate jdbc, TaskEvents events, Clock clock,
                             PlatformTransactionManager txm) {
@@ -68,7 +74,12 @@ public class TaskAlertScanner {
         if (t.dueRatio(now) >= 1) {
             return DUE;
         }
-        return t.isClaimable(now) ? CLAIMABLE : NONE;
+        return announcesClaimable(t) && t.isClaimable(now) ? CLAIMABLE : NONE;
+    }
+
+    /** Only a configured dead time (not the one-minute floor every task has) makes "claimable again" news. */
+    static boolean announcesClaimable(Task t) {
+        return t.getDeadTime().isPositive();
     }
 
     /** One pass over all active tasks. Returns the number of events this instance emitted. */
@@ -104,14 +115,19 @@ public class TaskAlertScanner {
             if (sameCycle && target == old.level()) {
                 return 0;
             }
+            beforeCompareAndSet.accept(taskId);
             int changed = jdbc.update("update task_alert set cycle_start = ?, level = ? "
-                            + "where task_id = ? and cycle_start = ? and level = ?",
-                    cycle, target, taskId, old.cycleStart(), old.level());
+                            + "where task_id = ? and cycle_start = ? and level = ? "
+                            + "and exists (select 1 from task where id = ? and last_done_at = ?)",
+                    cycle, target, taskId, old.cycleStart(), old.level(), taskId, cycle);
             if (changed != 1) {
-                return 0; // another instance claimed this transition
+                return 0; // another instance claimed this transition, or the task was claimed meanwhile
             }
             int count = 0;
             for (int lvl = from + 1; lvl <= target; lvl++) {
+                if (lvl == CLAIMABLE && !announcesClaimable(t)) {
+                    continue;
+                }
                 events.publish(TYPES[lvl], t, List.of(), null);
                 count++;
             }

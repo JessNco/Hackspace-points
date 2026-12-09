@@ -2,12 +2,17 @@ package space.hackspace.points.events.sinks;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,13 +33,38 @@ public class WebhookSink implements EventSink {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookSink.class);
 
-    private final List<Webhook> hooks;
+    /** A configured webhook with its parsed URL and the form of it that may be logged. */
+    private record Target(Webhook hook, URI uri, String redacted) {
+    }
+
+    private static final Pattern SCHEME_HOST = Pattern.compile("^([a-zA-Z][a-zA-Z0-9+.-]*)://(?:[^/?#@]*@)?([^/?#:]*)");
+
+    private final List<Target> hooks;
     private final ObjectMapper json;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
     public WebhookSink(List<Webhook> hooks, ObjectMapper json) {
-        this.hooks = hooks.stream().filter(h -> h.url() != null && !h.url().isBlank()).toList();
+        List<Target> ok = new ArrayList<>();
+        for (Webhook h : hooks) {
+            if (h.url() == null || h.url().isBlank()) {
+                continue;
+            }
+            // URI.create's exception message contains the whole URL, token included: never log it
+            String redacted = redact(h.url());
+            try {
+                URI uri = new URI(h.url().trim());
+                String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+                if (!scheme.equals("http") && !scheme.equals("https") || uri.getHost() == null) {
+                    log.warn("Webhook {} ignored: not an absolute http(s) URL", redacted);
+                    continue;
+                }
+                ok.add(new Target(h, uri, redacted));
+            } catch (URISyntaxException e) {
+                log.warn("Webhook {} ignored: malformed URL", redacted);
+            }
+        }
+        this.hooks = List.copyOf(ok);
         this.json = json;
     }
 
@@ -45,18 +75,17 @@ public class WebhookSink implements EventSink {
 
     @Override
     public void start(space.hackspace.points.spi.SinkContext context) {
-        for (Webhook h : hooks) {
-            URI uri = URI.create(h.url());
-            log.info("Webhook {} ({}) for {}", redact(uri), h.format(),
-                    h.events().isEmpty() ? "all events" : h.events());
+        for (Target t : hooks) {
+            log.info("Webhook {} ({}) for {}", t.redacted(), t.hook().format(),
+                    t.hook().events().isEmpty() ? "all events" : t.hook().events());
         }
     }
 
     @Override
     public void deliver(PointsEvent event) throws Exception {
         int failed = 0;
-        for (Webhook h : hooks) {
-            if (!h.events().isEmpty() && !h.events().contains(event.type())) {
+        for (Target h : hooks) {
+            if (!h.hook().events().isEmpty() && !h.hook().events().contains(event.type())) {
                 continue;
             }
             try {
@@ -71,7 +100,7 @@ public class WebhookSink implements EventSink {
                 }
             } catch (IOException | RuntimeException e) {
                 failed++;
-                log.warn("Webhook {} failed for {}: {}", redact(URI.create(h.url())), event.type(), e.toString());
+                log.warn("Webhook {} failed for {}: {}", h.redacted(), event.type(), scrub(e.toString(), h));
             }
         }
         if (failed > 0) {
@@ -79,11 +108,11 @@ public class WebhookSink implements EventSink {
         }
     }
 
-    private void post(Webhook h, PointsEvent event) throws IOException, InterruptedException {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(h.url())).timeout(Duration.ofSeconds(10))
+    private void post(Target h, PointsEvent event) throws IOException, InterruptedException {
+        HttpRequest req = HttpRequest.newBuilder(h.uri()).timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .header("User-Agent", "hackspace-points")
-                .POST(HttpRequest.BodyPublishers.ofString(body(h.format(), event))).build();
+                .POST(HttpRequest.BodyPublishers.ofString(body(h.hook().format(), event))).build();
         HttpResponse<Void> res = http.send(req, HttpResponse.BodyHandlers.discarding());
         if (res.statusCode() / 100 != 2) {
             throw new HttpStatusException(res.statusCode());
@@ -105,8 +134,35 @@ public class WebhookSink implements EventSink {
         }
     }
 
-    /** Discord/Slack webhook URLs contain secrets in the path: log only scheme and host. */
-    private static String redact(URI uri) {
-        return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "") + "/…";
+    /**
+     * Discord/Slack webhook URLs contain secrets in the path (and maybe user info): log only scheme, host and port.
+     * Never throws, also for malformed URLs.
+     */
+    static String redact(String url) {
+        String u = url == null ? "" : url.trim();
+        try {
+            URI uri = new URI(u);
+            if (uri.getScheme() != null && uri.getHost() != null) {
+                return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "")
+                        + "/…";
+            }
+        } catch (URISyntaxException e) {
+            // fall through
+        }
+        Matcher m = SCHEME_HOST.matcher(u);
+        if (m.find() && !m.group(2).isEmpty()) {
+            return m.group(1) + "://" + m.group(2) + "/…";
+        }
+        return "(unparseable URL)";
+    }
+
+    /** Exception texts may echo the URL; replace it (and its path) with the redacted form. */
+    private static String scrub(String text, Target t) {
+        String out = text.replace(t.hook().url(), t.redacted());
+        String path = t.uri().getRawPath();
+        if (path != null && path.length() > 1) {
+            out = out.replace(path, "/…");
+        }
+        return out;
     }
 }

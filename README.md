@@ -17,7 +17,7 @@ and optionally Keycloak UMA if you're feeling silly.
   at least one minute is always enforced against double presses). The task page shows a disabled button with an
   "available in …" countdown. A claim inside dead time gets `409` on the API and a friendly message in the UI.
 - **Celebration page:** a claim redirects to `/t/<slug>/done/<id>`. It shows the points, your total for the
-  calendar quarter, your rank and how it changed, and when the task is next claimable. Each member picks a style
+  leaderboard season (`HACKSPACE_SEASON`, same numbers as `/leaderboard`), your rank and how it changed, and when the task is next claimable. Each member picks a style
   (confetti, calm, stats nerd) on `/me/settings`. The confetti is CSS-only and is hidden when you prefer reduced
   motion. To add a style, write one `CelebrationStyle` `@Component` plus `templates/celebrate/<id>.html`.
 - **Joint claims:** the claimer can tick co-claimers. The pot is split equally and the claimer gets the remainder.
@@ -37,7 +37,10 @@ and optionally Keycloak UMA if you're feeling silly.
   scan and claim, maxed-out tiles pulse (not with reduced motion). Refreshes every 30 s (`?refresh=10..600`).
 - **QR codes:** `/t/<slug>/qr.svg` per task, and `/qr` builds a printable A4 sheet (pick tasks, QR size, cards per
   page; dashed cut lines). Codes are black on white with a quiet zone, so they scan from any theme and on paper.
-- **Calendar:** `/calendar.ics` is an iCal feed with one event per task at its next due time. Subscribe to it from
+  QR codes and the calendar feed are only cacheable by the browser (`Cache-Control: private`), and not at all
+  (`no-store`) when public-read is off.
+- **Calendar:** `/calendar.ics` is an iCal feed with one event per task at its next due time (a `due` date field
+  counts), plus a "claimable again" event while a task's configured dead time is running. Subscribe to it from
   your calendar app.
 
 ## Auth model
@@ -158,13 +161,13 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `BIND_ADDRESS` / `PORT` | `127.0.0.1` / `8080` | Put it behind a TLS reverse proxy for real use |
 | `SESSION_TIMEOUT` | `8h` | HTTP session idle timeout (sessions are stored in the database) |
 | `HACKSPACE_TOKEN_REFRESH_SKEW` | `60s` | UMA mode: refresh the login access token this long before it expires |
-| `MANAGEMENT_PORT` / `MANAGEMENT_ADDRESS` | `9090` / `127.0.0.1` | Actuator (all metrics, health, info). No auth there: keep it internal. `-1` disables it |
+| `MANAGEMENT_PORT` / `MANAGEMENT_ADDRESS` | `9190` / `127.0.0.1` | Actuator (all metrics, health, info). No auth there: keep it internal. `-1` disables it |
 | `HACKSPACE_PLUGIN_DIR` | – | Directory of drop-in `EventSink` jars |
 | `HACKSPACE_EVENTS_SCHEDULER` / `HACKSPACE_EVENTS_SCAN_INTERVAL` | `true` / `30s` | Time-based events (claimable/due/maxed) |
 | `HACKSPACE_EVENTS_LOG` | `false` | Log every event as JSON |
 | `HACKSPACE_MQTT_ENABLED` | `false` | MQTT sink. Also `HACKSPACE_MQTT_URI` (`tcp://localhost:1883`), `_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_TOPIC_PREFIX` (`hackspace/points`), `_QOS` (`1`), `_RETAIN_STATE` (`false`) |
 | `HACKSPACE_EVENTS_WEBHOOKS_<n>_URL` / `_FORMAT` / `_EVENTS` | – / `generic` | Webhooks; format `generic`, `discord` or `slack`; events = comma-separated types (empty = all) |
-| `HACKSPACE_PUBLIC_BASE_URL` | – | Absolute base for QR codes and calendar links, e.g. `https://points.example.org`. Empty = from the request (X-Forwarded-* honoured) |
+| `HACKSPACE_PUBLIC_BASE_URL` | – | Absolute base for QR codes and calendar links, e.g. `https://points.example.org`. Empty = from the request (X-Forwarded-* honoured). **Set it in production**: then a forged `X-Forwarded-Host` can't change QR/calendar links, and calendar UIDs don't depend on the hostname used |
 | `HACKSPACE_SEASON` | `QUARTER` | Leaderboard season: `QUARTER` (2026-Q4), `MONTH` (2026-11) or `YEAR` (2026) |
 | `HACKSPACE_TIMEZONE` | `Europe/London` | Seasons roll over at local midnight here; also wall-clock times ("claimable at 14:05"), kiosk clock and date fields |
 
@@ -189,7 +192,7 @@ Events, all with a JSON payload:
 |---|---|
 | `task.created`, `task.updated`, `task.archived` | the task was added, edited or removed |
 | `task.claimed` | someone claimed it (`participants` with their points, total `points`) |
-| `task.claimable` | dead time is over, so it can be claimed again |
+| `task.claimable` | dead time is over, so it can be claimed again (only for tasks with a configured dead time) |
 | `task.due` | the interval has elapsed (points reached the base value) |
 | `task.maxed` | points reached the cap |
 
@@ -258,7 +261,7 @@ constructor and run on their own thread. Inside the app (or a fork), any Spring 
 
 ## Metrics
 
-- **Management port** (`MANAGEMENT_PORT`, default `9090`, bound to `127.0.0.1`): `/actuator/prometheus` has
+- **Management port** (`MANAGEMENT_PORT`, default `9190` (not 9090, which Cockpit and Prometheus itself use), bound to `127.0.0.1`): `/actuator/prometheus` has
   everything (JVM, HTTP, DB pool, Spring Session, event delivery and the task metrics), plus `/actuator/health`,
   `/actuator/info` and `/actuator/metrics`. There's no auth on that port, so don't expose it publicly.
 - **Public `GET /metrics`** on the main port has **only task-level metrics**. It's anonymous when public-read is on,
@@ -277,6 +280,9 @@ constructor and run on their own thread. Inside the app (or a fork), any Spring 
   restarts. When scraping several instances, aggregate with `max`, not `sum`.
 - Actuator is no longer served on the main port. For load balancers there's a status-only health check at
   `GET /healthz` on the main port.
+- If you set `MANAGEMENT_PORT` to the same value as `PORT`, actuator moves onto the main port (and its bind address;
+  `MANAGEMENT_ADDRESS` is then ignored). There, `/actuator/health` stays public, and `/actuator/prometheus`,
+  `/metrics` and `/info` need a bearer token with the `delete` (admin) permission.
 
 ## Roadmap
 

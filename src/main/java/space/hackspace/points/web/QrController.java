@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.qr.QrSvg;
+import space.hackspace.points.security.HackspaceSecurityProperties;
 import space.hackspace.points.service.TaskService;
 
 /** QR codes for the permanent task URLs, singly as SVG and as a printable A4 sheet. */
@@ -56,10 +57,12 @@ public class QrController {
 
     private final TaskService service;
     private final PublicUrls urls;
+    private final HackspaceSecurityProperties security;
 
-    public QrController(TaskService service, PublicUrls urls) {
+    public QrController(TaskService service, PublicUrls urls, HackspaceSecurityProperties security) {
         this.service = service;
         this.urls = urls;
+        this.security = security;
     }
 
     @GetMapping(value = "/t/{slug}/qr.svg", produces = "image/svg+xml")
@@ -68,7 +71,7 @@ public class QrController {
         String url = urls.task(request, t.getSlug());
         return ResponseEntity.ok()
                 .contentType(MediaType.valueOf("image/svg+xml"))
-                .cacheControl(CacheControl.maxAge(Duration.ofHours(1))) // not public: depends on Host without public-base-url
+                .cacheControl(PublicUrls.cacheControl(security, Duration.ofHours(1)))
                 .header("X-Content-Type-Options", "nosniff")
                 .body("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + QrSvg.render(url, t.getName() + ": " + url));
     }
