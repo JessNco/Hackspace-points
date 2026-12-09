@@ -42,6 +42,7 @@ public class TaskService {
     private final TaskResourceRegistry registry;
     private final Clock clock;
     private final EntityManager em;
+    @org.springframework.beans.factory.annotation.Autowired private space.hackspace.points.events.TaskEvents events;
 
     public TaskService(TaskRepository tasks, CompletionRepository completions, TaskAuthz authz,
                        TaskResourceRegistry registry, Clock clock, EntityManager em) {
@@ -112,6 +113,7 @@ public class TaskService {
                 form.getBasePoints(), form.getCap(), now(), CurrentUser.of(auth).sub());
         tasks.save(t);
         registry.created(t);
+        events.created(t);
         return t;
     }
 
@@ -122,6 +124,7 @@ public class TaskService {
         checkInterval(form);
         // the slug is never touched: printed URLs stay valid after renames
         t.update(form.getName(), form.getDescription(), form.interval(), form.getBasePoints(), form.getCap());
+        events.updated(t);
         return t;
     }
 
@@ -131,6 +134,7 @@ public class TaskService {
         authz.require(auth, t, Perm.DELETE);
         t.archive();
         registry.archived(t);
+        events.archived(t);
     }
 
     /**
@@ -152,6 +156,7 @@ public class TaskService {
         int points = t.currentPoints(now);
         completions.save(new Completion(t, who.sub(), who.displayName(), points, now));
         t.markDone(now);
+        events.claimed(t, points, who);
         return new ClaimResult(t, points, who.displayName());
     }
 

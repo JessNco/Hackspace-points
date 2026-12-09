@@ -19,3 +19,8 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: http://idp.invalid/realms/test
+
+hackspace:
+  events:
+    scheduler:
+      enabled: false   # tests call TaskAlertScanner.scan() directly
