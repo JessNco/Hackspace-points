@@ -36,6 +36,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import space.hackspace.points.MutableClock;
 import space.hackspace.points.domain.CompletionRepository;
 import space.hackspace.points.domain.Curve;
+import space.hackspace.points.domain.Member;
+import space.hackspace.points.domain.MemberRepository;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.domain.TaskRepository;
 import space.hackspace.points.security.Perm;
@@ -59,6 +61,7 @@ class ClaimMechanicsTest {
     @Autowired TaskRepository tasks;
     @Autowired CompletionRepository completions;
     @Autowired MutableClock clock;
+    @Autowired MemberRepository members;
 
     Task task(String name, Curve curve, Duration dead) {
         String slug = name.toLowerCase().replaceAll("[^a-z0-9]+", "-") + "-" + UUID.randomUUID().toString().substring(0, 6);
@@ -198,5 +201,26 @@ class ClaimMechanicsTest {
         mvc.perform(get("/fragments/curve").param("amount", "-5").param("cap", "1000").param("steepness", "NaN"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("<svg")));
+    }
+
+    // ---------------------------------------------------------------- A2: members
+
+    @Test
+    void membersAreUpsertedOnUiAndApiUse() throws Exception {
+        mvc.perform(get("/").with(browser("erin"))).andExpect(status().isOk());
+        Member erin = members.findById("erin-sub").orElseThrow();
+        assertThat(erin.getDisplayName()).isEqualTo("erin");
+        Instant first = erin.getFirstSeen();
+
+        clock.advance(Duration.ofMinutes(10));
+        mvc.perform(get("/api/v1/me").with(jwt().jwt(j -> j.subject("erin-sub").claim("preferred_username", "erin2"))))
+                .andExpect(status().isOk());
+        erin = members.findById("erin-sub").orElseThrow();
+        assertThat(erin.getDisplayName()).isEqualTo("erin2");
+        assertThat(erin.getFirstSeen()).isEqualTo(first);
+        assertThat(erin.getLastSeen()).isEqualTo(clock.instant());
+
+        mvc.perform(get("/api/v1/tasks")).andExpect(status().isOk()); // anonymous: nobody to record
+        assertThat(members.findById("anonymousUser")).isEmpty();
     }
 }
