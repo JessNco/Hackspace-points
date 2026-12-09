@@ -35,6 +35,13 @@ class ExtraFieldTest {
         assertThatThrownBy(() -> ExtraField.parse("X: choice(a)")).hasMessageContaining("at least two");
         assertThatThrownBy(() -> ExtraField.parse("X: text\nx: number")).hasMessageContaining("Two fields");
         assertThatThrownBy(() -> ExtraField.parse("X: text sometimes")).hasMessageContaining("unknown option");
+        String many = String.join("|", java.util.Collections.nCopies(20, "x".repeat(39)).stream()
+                .map(c -> c + Math.random()).map(c -> c.substring(0, 40)).toList());
+        StringBuilder spec = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            spec.append("F").append(i).append(": choice(").append(many).append(")\n");
+        }
+        assertThatThrownBy(() -> ExtraField.parse(spec.toString())).hasMessageContaining("too long in total");
     }
 
     @Test

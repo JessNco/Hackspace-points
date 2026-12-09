@@ -104,6 +104,9 @@ try {
   t = await b.text();
   check('alice: UI claim inside dead time shows a friendly message', t.includes('Too soon') && (await b.url()).endsWith('/t/restock-the-tea'), (t.match(/Too soon[^\n]*/) || [''])[0]);
   await shot(b, 'task-too-soon');
+  await media(b, 'dark');
+  await shot(b, 'task-too-soon-dark');
+  await media(b, 'light');
 
   // claim "Water the plants" once its (1-minute minimum) dead time is over
   check('water the plants becomes claimable', await waitClaimable('water-the-plants'));
@@ -152,6 +155,12 @@ try {
   await shot(b, 'celebration-stats-light');
   await media(b, 'dark');
   await shot(b, 'celebration-stats-dark');
+  await media(b, 'light');
+  await b.goto(celebrationUrl + '?style=calm');
+  check('alice: calm style renders (preview via ?style=)', (await b.text()).includes('Thank you, alice.') && !(await b.eval(`!!document.querySelector('.confetti')`)));
+  await shot(b, 'celebration-calm-light');
+  await media(b, 'dark');
+  await shot(b, 'celebration-calm-dark');
   await media(b, 'light');
   await b.goto(APP + '/');
   t = await b.text();

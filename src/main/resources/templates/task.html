@@ -26,7 +26,7 @@
                 <div class="claim-fields" th:if="${!#lists.isEmpty(extraFields)}">
                     <label th:each="f : ${extraFields}">
                         <span th:text="${f.label} + (${f.required} ? '' : ' (optional)')">Use by</span><br>
-                        <input th:if="${f.type.name() == 'DATE'}" type="date" th:name="|data.${f.key}|" th:required="${f.required}" th:min="${f.drivesDue ? today : null}">
+                        <input th:if="${f.type.name() == 'DATE'}" type="date" th:name="|data.${f.key}|" th:required="${f.required}" th:min="${f.drivesDue ? tomorrow : null}">
                         <input th:if="${f.type.name() == 'NUMBER'}" type="number" step="any" th:name="|data.${f.key}|" th:required="${f.required}">
                         <input th:if="${f.type.name() == 'TEXT'}" type="text" maxlength="200" th:name="|data.${f.key}|" th:required="${f.required}">
                         <select th:if="${f.type.name() == 'CHOICE'}" th:name="|data.${f.key}|" th:required="${f.required}">
@@ -49,7 +49,7 @@
             </form>
             <th:block th:if="${canClaim and !task.claimable}">
                 <button type="button" disabled class="claim-wait">I did it!</button>
-                <p class="mut claim-countdown">Just done. Available in
+                <p class="mut claim-countdown">Not claimable yet. Available in
                     <time th:datetime="${task.claimableAt}" th:text="${task.claimableIn}">5 minutes</time>
                     (at <span th:text="${task.claimableAtText}">14:05</span>).</p>
             </th:block>

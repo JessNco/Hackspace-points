@@ -26,7 +26,7 @@ public record TaskView(String slug, String name, String description, String ever
         Duration restLeft = Duration.between(now, t.claimableAt());
         String status;
         if (!claimable) {
-            status = "just done, claimable in " + humanUp(restLeft);
+            status = "resting, claimable in " + humanUp(restLeft);
         } else if (t.currentPoints(now) >= t.maxPoints()) {
             status = "maxed out 🔥 (overdue by " + human(dueIn) + ")";
         } else if (dueIn.isNegative()) {

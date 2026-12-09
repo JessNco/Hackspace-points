@@ -419,13 +419,17 @@ class ClaimMechanicsTest {
         mvc.perform(get("/t/" + slug).with(browser("alice", Perm.CLAIM)))
                 .andExpect(content().string(containsString("name=\"data.use-by\"")))
                 .andExpect(content().string(containsString("sets when this is next due")));
+        String useBy2 = clock.instant().atZone(java.time.ZoneId.systemDefault()).toLocalDate().plusDays(3).toString();
+        String shown2 = java.time.format.DateTimeFormatter.ofPattern(
+                java.time.LocalDate.parse(useBy2).getYear() == clock.instant().atZone(java.time.ZoneId.systemDefault()).getYear()
+                        ? "d MMM" : "d MMM yyyy", java.util.Locale.ENGLISH).format(java.time.LocalDate.parse(useBy2));
         String url = mvc.perform(post("/t/" + slug + "/done").with(browser("alice", Perm.CLAIM)).with(csrf())
-                        .param("data.use-by", useBy).param("data.brand", ""))
+                        .param("data.use-by", useBy2).param("data.brand", ""))
                 .andExpect(status().is3xxRedirection())
                 .andReturn().getResponse().getRedirectedUrl();
         assertThat(url).contains("/done/");
         mvc.perform(get(url).with(browser("alice", Perm.CLAIM)))
-                .andExpect(content().string(containsString("Use by: " + shown)));
+                .andExpect(content().string(containsString("Use by: " + shown2)));
         assertThat(tasks.findBySlugAndArchivedFalse(slug).orElseThrow().getDueOverrideAt()).isNotNull();
     }
 
@@ -444,5 +448,39 @@ class ClaimMechanicsTest {
                         .param("basePoints", "5").param("cap", "3").param("fieldsSpec", "Colour: rainbow"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("type must be date, number, text or choice")));
+    }
+
+    @Test
+    void aDueDateCanNotShortenDeadTimeOrBeTodayOrEarlier() throws Exception {
+        String created = mvc.perform(post("/api/v1/tasks").with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Farm milk\",\"amount\":7,\"unit\":\"DAYS\",\"basePoints\":10,\"cap\":3,"
+                                + "\"deadTimeSeconds\":600,\"fieldsSpec\":\"Use by: date required due\"}"))
+                .andReturn().getResponse().getContentAsString();
+        String slug = created.replaceAll(".*\"slug\":\"([^\"]+)\".*", "$1");
+        clock.advance(Duration.ofDays(1));
+        java.time.ZoneId z = java.time.ZoneId.systemDefault();
+        java.time.LocalDate today = clock.instant().atZone(z).toLocalDate();
+        for (java.time.LocalDate bad : java.util.List.of(today, today.minusDays(3))) {
+            mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"data\":{\"use-by\":\"" + bad + "\"}}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("Use by must be after today"));
+        }
+        Instant claimedAt = clock.instant();
+        mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"data\":{\"use-by\":\"" + today.plusDays(1) + "\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimableAt").value(claimedAt.plusSeconds(600).toString()));
+        Task t = tasks.findBySlugAndArchivedFalse(slug).orElseThrow();
+        assertThat(t.claimableAt()).isEqualTo(claimedAt.plusSeconds(600)); // configured dead time still applies
+        Instant tomorrow = today.plusDays(1).atStartOfDay(z).toInstant();
+        Instant expectedDue = tomorrow.isBefore(t.claimableAt()) ? t.claimableAt() : tomorrow;
+        assertThat(t.dueAt()).isEqualTo(expectedDue);
+        assertThat(t.effectiveInterval()).isGreaterThanOrEqualTo(Duration.ofSeconds(600));
+        // just before the gate: nothing; the pot never exceeds base before the date
+        assertThat(t.currentPoints(t.claimableAt().minusSeconds(1))).isZero();
+        assertThat(t.currentPoints(expectedDue)).isEqualTo(10);
     }
 }

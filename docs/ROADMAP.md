@@ -94,6 +94,7 @@ What was built, and where it deviates or makes a choice:
     parameter names and clamps nonsense; it is permitted publicly in `SecurityConfig`. The form preview sits in
     `#curve-preview` so stream B can `hx-get` into it.
   - The index status shows "just done, claimable in …" during dead time. `TaskView` gained fields.
+  - API refusals (400/404/409) are `ProblemDetail`s with a reason (handled in `ApiController`).
 - **A2:** `Member` (`app_member` table, preferences as a JSON string map), backfilled from existing completions.
   - It is upserted by a `HandlerInterceptor` (`web/MemberTracking`) on every authenticated controller request
     (UI and bearer API), not by login events, because MockMvc bypasses those.
@@ -113,10 +114,12 @@ What was built, and where it deviates or makes a choice:
 - **A5:** `Task.extraFields` (JSON), edited as text on the form (`Label: type [required] [due]`) or as JSON on
   the API.
   - Values are normalised and stored as JSON on the **claimer's** completion row only.
+  - A `due` date must be after today. The cycle it sets is never shorter than the dead-time gate, and dead time
+    is never shortened, so a date can't be used to farm points.
   - Unknown keys or bad values give a 400. In the UI they give a message, and the typed values are lost (no-JS
     POST-redirect-GET).
   - A `due` date field sets `Task.dueOverrideAt` (start of that day). That cycle's effective interval is
-    `lastDoneAt → that date`, and dead time is shortened if it would be longer than the cycle.
+    `lastDoneAt → that date`.
 
 Hotspot edits outside stream A's area (all additive):
 - `fragments.html`: one `<link>` to `claim.css`, one `th:replace` of `taskfields :: rampFields` in `taskForm`,
@@ -274,6 +277,10 @@ Q: should it work anonymously (public-read) or need a kiosk login? Default: publ
 
 ## Parked / open items not yet decided
 
+- **Co-claimer permission gap** (from A4): a co-claimer only has to have made a claim of their own at some point.
+  Their current `claim` permission (roles or UMA) isn't checked, because there's no token for them, so someone
+  who has lost the role can still be credited. Options: record roles on the member at each login and check
+  those, or have co-claimers confirm.
 - **Undo a claim** within N minutes (suggested; unanswered). Interacts with events (emit `task.claim_undone`).
 - **Replace the hand-rolled UMA client** with Keycloak's `keycloak-authz-client` (suggested; unanswered).
 - **0-point claims**: allow and log them, or refuse? Dead time mostly removes the problem. Default: allow.

@@ -119,32 +119,31 @@ public class Task {
     }
 
     public Points.Ramp ramp() {
-        return new Points.Ramp(curve, effectiveInterval(), effectiveDeadTime(), cap, steepness, startMultiplier);
+        return new Points.Ramp(curve, effectiveInterval(), getDeadTime(), cap, steepness, startMultiplier);
     }
 
     /**
      * The interval for the current cycle: normally the configured one; when a date field set the next due time
      * (milk use-by), the time from the last claim to that date, so the curve reaches base points on that day.
+     * Never shorter than the dead-time gate, so an early date can't be used to farm points.
      */
     public Duration effectiveInterval() {
         if (dueOverrideAt == null) {
             return getInterval();
         }
         Duration d = Duration.between(lastDoneAt, dueOverrideAt);
-        return d.compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : d;
+        Duration floor = gate();
+        return d.compareTo(floor) < 0 ? floor : d;
     }
 
-    /** Dead time, shortened if a due-date override made this cycle shorter than it. */
-    private Duration effectiveDeadTime() {
-        Duration interval = effectiveInterval();
-        return getDeadTime().compareTo(interval) > 0 ? interval : getDeadTime();
+    /** Dead time as enforced: the configured one, at least {@link #MIN_DEAD_TIME}. */
+    private Duration gate() {
+        return getDeadTime().compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : getDeadTime();
     }
 
     /** End of dead time: the earliest instant the task can be claimed again. */
     public Instant claimableAt() {
-        Duration dead = effectiveDeadTime();
-        Duration gate = dead.compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : dead;
-        return lastDoneAt.plus(gate);
+        return lastDoneAt.plus(gate());
     }
 
     public boolean isClaimable(Instant now) {

@@ -171,6 +171,9 @@ public record ExtraField(
                 throw new IllegalArgumentException("Two fields called “" + f.label() + "”");
             }
             keys.add(f.key());
+            if (f.choices().size() > 20 || f.choices().stream().anyMatch(c -> c.isBlank() || c.length() > 40)) {
+                throw new IllegalArgumentException(f.label() + ": at most 20 choices of 1–40 characters");
+            }
             if (f.type() == Type.CHOICE && f.choices().size() < 2) {
                 throw new IllegalArgumentException(f.label() + ": a choice needs at least two options, e.g. choice(a|b)");
             }
@@ -180,6 +183,11 @@ public record ExtraField(
                 }
                 dueFields++;
             }
+        }
+        int size = fields.stream().mapToInt(f -> 100 + 2 * f.label().length()
+                + f.choices().stream().mapToInt(c -> c.length() + 3).sum()).sum();
+        if (size > 3500) { // stored as JSON in a varchar(4000)
+            throw new IllegalArgumentException("Extra fields are too long in total: use fewer or shorter choices");
         }
         if (dueFields > 1) {
             throw new IllegalArgumentException("Only one date field can set the next due time");

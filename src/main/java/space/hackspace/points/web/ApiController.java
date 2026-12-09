@@ -134,6 +134,13 @@ public class ApiController {
         return p;
     }
 
+    /** Other refusals from the service (400 bad co-claimer / extra data, 404, ...) with their reason. */
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    org.springframework.http.ResponseEntity<ProblemDetail> refused(org.springframework.web.server.ResponseStatusException e) {
+        return org.springframework.http.ResponseEntity.status(e.getStatusCode())
+                .body(ProblemDetail.forStatusAndDetail(e.getStatusCode(), e.getReason()));
+    }
+
     @GetMapping("/leaderboard")
     List<LeaderboardEntry> leaderboard(@RequestParam(required = false) Integer days) {
         return service.leaderboard(days == null ? null : Duration.ofDays(days));

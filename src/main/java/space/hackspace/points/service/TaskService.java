@@ -202,6 +202,7 @@ public class TaskService {
         CurrentUser who = CurrentUser.of(auth);
         List<Member> co = resolveCoClaimers(who, request.coClaimers());
         Map<String, String> data = checkData(t, request.data());
+        checkDueDate(t, data);
         // Re-read under a row lock: the copy loaded above may be stale if someone else claimed meanwhile.
         em.refresh(t, LockModeType.PESSIMISTIC_WRITE);
         if (t.isArchived()) {
@@ -346,6 +347,17 @@ public class TaskService {
             }
         }
         return out;
+    }
+
+    /** A "drives due" date is for the new item (the milk just bought), so it must be after today. */
+    private void checkDueDate(Task t, Map<String, String> data) {
+        java.time.LocalDate today = now().atZone(zone.get()).toLocalDate();
+        for (ExtraField f : t.getExtraFields()) {
+            String v = data.get(f.key());
+            if (f.drivesDue() && v != null && !java.time.LocalDate.parse(v).isAfter(today)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, f.label() + " must be after today");
+            }
+        }
     }
 
     /** Start of the day given in a "drives due" date field, if the claim filled it in. */
