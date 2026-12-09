@@ -88,6 +88,33 @@ class WebhookSinkTest {
     }
 
     @Test
+    void malformedUrlsAreSkippedAndTheirTokensNeverLogged() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(WebhookSink.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var sink = new WebhookSink(List.of(
+                    new Webhook("https://discord.com/api/webhooks/123/SECRET-TOKEN with space", Format.DISCORD, List.of()),
+                    new Webhook("https://user:PASSWORD@hooks.example/x/%zz-SECRET2", Format.SLACK, List.of()),
+                    new Webhook("ftp://files.example/SECRET3", Format.GENERIC, List.of()),
+                    new Webhook(base + "/ok/valid", Format.GENERIC, List.of())), json);
+            sink.start(null); // used to throw IllegalArgumentException carrying the whole URL
+            sink.deliver(claimed());
+            assertThat(received).singleElement().asString().startsWith("/ok/valid");
+        } finally {
+            logger.detachAppender(appender);
+        }
+        List<String> lines = appender.list.stream().map(e -> e.getFormattedMessage()
+                + (e.getThrowableProxy() == null ? "" : e.getThrowableProxy().getMessage())).toList();
+        assertThat(lines).anySatisfy(l -> assertThat(l).contains("https://discord.com/…").contains("ignored"));
+        assertThat(lines).anySatisfy(l -> assertThat(l).contains("https://hooks.example/…"));
+        assertThat(String.join("\n", lines)).doesNotContain("SECRET").doesNotContain("PASSWORD")
+                .doesNotContain("webhooks/123");
+        assertThat(WebhookSink.redact("not a url at all")).isEqualTo("(unparseable URL)");
+    }
+
+    @Test
     void mqttTopics() {
         var sink = new MqttSink(new Mqtt(true, "tcp://x:1883", null, null, null, "hackspace/points", 1, true), json);
         assertThat(sink.eventTopic(claimed())).isEqualTo("hackspace/points/claimed/bins");
