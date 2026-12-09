@@ -190,46 +190,60 @@ class SecurityIntegrationTest {
     @Test
     void apiReadIsPublicWritesNeedBearer() throws Exception {
         Task t = task("Api task");
-        mvc.perform(get("/api/tasks")).andExpect(status().isOk());
-        mvc.perform(get("/api/tasks/" + t.getSlug())).andExpect(status().isOk())
+        mvc.perform(get("/api/v1/tasks")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/tasks/" + t.getSlug())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.url").value("/t/" + t.getSlug()));
-        mvc.perform(post("/api/tasks/" + t.getSlug() + "/claim")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
     }
 
     @Test
     void apiClaimAndCreateEnforcePermissions() throws Exception {
         Task t = task("Api claim");
         clock.advance(Duration.ofHours(12));
-        mvc.perform(post("/api/tasks/" + t.getSlug() + "/claim").with(bearer("dave")))
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("dave")))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/tasks/" + t.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.who").value("alice"))
                 .andExpect(jsonPath("$.points").value(5));
 
         String body = """
                 {"name":"Restock tea","amount":3,"unit":"DAYS","basePoints":15,"cap":2}""";
-        mvc.perform(post("/api/tasks").with(bearer("alice", Perm.CLAIM))
+        mvc.perform(post("/api/v1/tasks").with(bearer("alice", Perm.CLAIM))
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
-        mvc.perform(post("/api/tasks").with(bearer("bob", Perm.MANAGE))
+        mvc.perform(post("/api/v1/tasks").with(bearer("bob", Perm.MANAGE))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.slug").value(containsString("restock-tea")))
                 .andExpect(jsonPath("$.intervalSeconds").value(3 * 86400));
-        mvc.perform(post("/api/tasks").with(bearer("bob", Perm.MANAGE))
+        mvc.perform(post("/api/v1/tasks").with(bearer("bob", Perm.MANAGE))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\",\"amount\":0}"))
                 .andExpect(status().isBadRequest());
 
-        mvc.perform(delete("/api/tasks/" + t.getSlug()).with(bearer("bob", Perm.MANAGE)))
+        mvc.perform(delete("/api/v1/tasks/" + t.getSlug()).with(bearer("bob", Perm.MANAGE)))
                 .andExpect(status().isForbidden());
-        mvc.perform(delete("/api/tasks/" + t.getSlug()).with(bearer("carol", Perm.DELETE)))
+        mvc.perform(delete("/api/v1/tasks/" + t.getSlug()).with(bearer("carol", Perm.DELETE)))
                 .andExpect(status().isNoContent());
     }
 
     @Test
+    void openApiIsPublicAndOnlyDescribesV1() throws Exception {
+        mvc.perform(get("/api/v1/openapi.json")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.version").value("v1"))
+                .andExpect(jsonPath("$.paths['/api/v1/tasks/{slug}/claim'].post").exists())
+                .andExpect(jsonPath("$.paths['/t/{slug}']").doesNotExist())
+                .andExpect(jsonPath("$.components.securitySchemes.bearer.scheme").value("bearer"));
+        String ui = mvc.perform(get("/api/docs")).andExpect(status().is3xxRedirection())
+                .andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(get(ui)).andExpect(status().isOk());
+        mvc.perform(get("/api/swagger-ui/swagger-initializer.js")).andExpect(status().isOk());
+        mvc.perform(get("/api/tasks")).andExpect(status().isUnauthorized()); // old unversioned path is gone
+    }
+
+    @Test
     void meReportsPermissions() throws Exception {
-        mvc.perform(get("/api/me").with(bearer("bob", Perm.CLAIM, Perm.MANAGE)))
+        mvc.perform(get("/api/v1/me").with(bearer("bob", Perm.CLAIM, Perm.MANAGE)))
                 .andExpect(jsonPath("$.name").value("bob"))
                 .andExpect(jsonPath("$.canCreate").value(true))
                 .andExpect(jsonPath("$.authorities").value(org.hamcrest.Matchers.hasItem("PERM_MANAGE")));

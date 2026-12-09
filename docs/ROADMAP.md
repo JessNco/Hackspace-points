@@ -50,7 +50,11 @@ scheduled. **Q** = open question for the humans: make a sensible default, note i
 
 ---
 
-## P0: foundations (do first, sequentially; touches nearly every file)
+## P0: foundations: DONE (2026-12-09, branch `p0-foundations`)
+
+Flyway (`V1__baseline.sql`, `ddl-auto=validate`, `baseline-on-migrate` for pre-Flyway DBs; verified on H2 and Postgres 17),
+API moved to `/api/v1` (old paths removed), springdoc 2.10.1 (`/api/v1/openapi.json`, UI at `/api/docs` → `/api/swagger-ui/`),
+dev realm accepts redirect URIs for ports 8080–8085, e2e takes `APP_URL`/`CDP_PORT`.
 
 ### P0.1 Flyway migrations
 Schema changes are about to come thick and fast (curves, dead time, members, events state), and `ddl-auto=update`
@@ -215,6 +219,23 @@ Q: should it work anonymously (public-read) or need a kiosk login? Default: publ
 - **Production deployment**: which IdP and realm, TLS / reverse proxy, real client secrets, backups.
 - **Role changes in roles mode** only reach a browser session at the next login (documented). Revisit if it matters.
 - **Renaming a task** doesn't update its UMA resource display name (cosmetic).
+
+## Multi-agent coordination rules (in force)
+
+- **Branches/worktrees:** stream-a, stream-b, stream-c and stream-d under `.claude/worktrees/`, all branched from `master` after P0.
+  Agents commit on their own branch only. The coordinator integrates into `master`.
+- **Shared dev infra (keep it running; don't stop or recreate it):** Keycloak at `http://localhost:8180` (realm `hackspace`,
+  users alice/bob/carol/dave, password = username), Postgres 17 at `localhost:5432` (user/password `points`). Make your own
+  database inside it if you need one.
+- **Ports:** A → app 8081, CDP 9341 · B → app 8082, CDP 9342 · C → app 8083, CDP 9343, management 9093, MQTT 1883 ·
+  D → app 8084, CDP 9344.
+- **Flyway version ranges** (renumbered at integration if needed): A `V10–V19`, B none, C `V20–V29`, D `V30–V39`.
+- **Contract between A and C/D:** `Task` gains `Instant claimableAt()` (end of dead time) and `boolean isClaimable(Instant now)`.
+  If you're not stream A, add a trivial version (`lastDoneAt + 1 min`) if you need it, and expect A's version to win.
+- **Hotspot ownership:** A owns `domain/*`, `service/TaskService`, `task.html`'s claim block and the celebration templates.
+  B owns `fragments.html`, `static/**` and htmx attributes. C owns `SecurityConfig` session/authorized-client wiring,
+  `security/uma/*`, `application.yml` platform sections and `pom.xml` platform deps. D owns the new controllers/templates
+  for QR, kiosk, seasons and iCal. Outside your area, keep edits minimal and additive.
 
 ## Suggested execution order for a multi-agent session
 

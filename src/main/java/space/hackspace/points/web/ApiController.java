@@ -31,7 +31,7 @@ import space.hackspace.points.service.TaskService;
 
 /** JSON API for bots, door panels and scripts. Authenticate with a bearer token from the same IdP. */
 @RestController
-@RequestMapping("/api")
+@RequestMapping("/api/v1")
 public class ApiController {
 
     public record TaskDto(String slug, String name, String description, long intervalSeconds, int basePoints,

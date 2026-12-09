@@ -97,8 +97,12 @@ public class SecurityConfig {
 
         http.securityMatcher("/api/**")
                 .authorizeHttpRequests(a -> {
+                    // API description is never secret
+                    a.requestMatchers(HttpMethod.GET, "/api/v1/openapi.json", "/api/v1/openapi.json/**", "/api/docs",
+                            "/api/swagger-ui/**").permitAll();
                     if (props.publicRead()) {
-                        a.requestMatchers(HttpMethod.GET, "/api/tasks", "/api/tasks/*", "/api/leaderboard").permitAll();
+                        a.requestMatchers(HttpMethod.GET, "/api/v1/tasks", "/api/v1/tasks/*", "/api/v1/leaderboard")
+                                .permitAll();
                     }
                     a.anyRequest().authenticated();
                 })

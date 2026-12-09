@@ -12,8 +12,11 @@ spring:
     password: ${DATABASE_PASSWORD:}
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate   # schema is owned by Flyway (src/main/resources/db/migration)
     open-in-view: false
+  flyway:
+    baseline-on-migrate: true   # adopt pre-Flyway databases at V1
+    baseline-version: 1
   thymeleaf:
     cache: true
   security:
@@ -61,6 +64,13 @@ hackspace:
       # UMA resource type for tasks, and the static resource that guards task creation.
       task-resource-type: urn:hackspace-points:task
       collection-resource-name: hackspace-points-tasks
+
+springdoc:
+  api-docs:
+    path: /api/v1/openapi.json
+  swagger-ui:
+    path: /api/docs
+  paths-to-match: /api/v1/**
 
 management:
   endpoints:

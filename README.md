@@ -17,7 +17,7 @@ and optionally Keycloak UMA if you're feeling silly.
 | Path | How you authenticate |
 |---|---|
 | `/`, `/t/**`, `/new` (HTML) | OIDC authorization-code login (session + CSRF). `GET /` and `GET /t/<slug>` are public unless `HACKSPACE_PUBLIC_READ=false`. |
-| `/api/**` (JSON) | `Authorization: Bearer <JWT>` from the same issuer. Stateless; session cookies are ignored. |
+| `/api/v1/**` (JSON) | `Authorization: Bearer <JWT>` from the same issuer. Stateless; session cookies are ignored. |
 
 Tokens are validated for issuer, signature and expiry, plus audience (`HACKSPACE_REQUIRED_AUDIENCE`,
 default `hackspace-points`; set it empty to skip the audience check).
@@ -45,7 +45,7 @@ hackspace.security.permissions:
 
 So a Keycloak realm role, a group like `/members`, or a scope granted to a bot client all work. In the browser
 flow, roles are read from the **access token**, because Keycloak doesn't put them in the ID token by default.
-`GET /api/me?task=<slug>` shows what the app thinks your token allows.
+`GET /api/v1/me?task=<slug>` shows what the app thinks your token allows.
 
 **`uma` mode (`HACKSPACE_AUTHZ_MODE=uma`).** Every decision is made by Keycloak Authorization Services:
 
@@ -106,13 +106,15 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the prioritised open items, decisions
 - Renaming a task doesn't update the display name of its UMA resource in Keycloak. The resource name `task:<slug>`
   is stable, and that's what policies refer to.
 
-## API
+## API (v1)
+
+OpenAPI spec: `/api/v1/openapi.json`, interactive docs: `/api/docs`. Within v1 fields are only added; breaking changes go to `/api/v2`.
 
 | | Permission |
 |---|---|
-| `GET /api/tasks`, `GET /api/tasks/{slug}`, `GET /api/leaderboard?days=30` | public (if public-read) |
-| `POST /api/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}` | manage |
-| `PUT /api/tasks/{slug}` | manage |
-| `DELETE /api/tasks/{slug}` | delete |
-| `POST /api/tasks/{slug}/claim` | claim |
-| `GET /api/me[?task=slug]` | any authenticated |
+| `GET /api/v1/tasks`, `GET /api/v1/tasks/{slug}`, `GET /api/v1/leaderboard?days=30` | public (if public-read) |
+| `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}` | manage |
+| `PUT /api/v1/tasks/{slug}` | manage |
+| `DELETE /api/v1/tasks/{slug}` | delete |
+| `POST /api/v1/tasks/{slug}/claim` | claim |
+| `GET /api/v1/me[?task=slug]` | any authenticated |

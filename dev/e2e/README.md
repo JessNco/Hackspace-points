@@ -11,6 +11,7 @@ It needs `chromium` on the PATH, Node 20+ (it uses `--experimental-websocket`), 
 dev/e2e/seed.sh                       # creates demo tasks as bob via the API
 sleep 90                              # optional: let "Water the plants" (3-minute interval) build up a pot
 node --experimental-websocket --no-warnings dev/e2e/scenario.mjs
+# other instance: APP_URL=http://localhost:8081 CDP_PORT=9341 (seed.sh honours APP_URL too)
 ```
 
 The scenario removes "Empty the bins" and creates "Clean the 3D printer bed", so reset the database before

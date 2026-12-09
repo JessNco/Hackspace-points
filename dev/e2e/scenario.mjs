@@ -2,7 +2,7 @@
 import { launch } from './cdp.mjs';
 import { mkdirSync, rmSync } from 'node:fs';
 
-const APP = 'http://localhost:8080';
+const APP = process.env.APP_URL || 'http://localhost:8080';
 const OUT = new URL('./shots/', import.meta.url).pathname;
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 
@@ -34,7 +34,7 @@ async function loginViaHeader(b, user) {
   await keycloakLogin(b, user);
 }
 
-const b = await launch();
+const b = await launch({ port: Number(process.env.CDP_PORT || 9333) });
 try {
   // ---- anonymous
   await b.goto(APP + '/');
@@ -125,7 +125,7 @@ try {
   check('dave: forged claim POST (valid CSRF) refused', forged === 403, `status ${forged}`);
   const noCsrf = await b.eval(`fetch('/t/water-the-plants/done', {method:'POST', redirect:'manual'}).then(r => r.status)`);
   check('dave: POST without CSRF refused', noCsrf === 403, `status ${noCsrf}`);
-  const apiWithCookie = await b.eval(`fetch('/api/me').then(r => r.status)`);
+  const apiWithCookie = await b.eval(`fetch('/api/v1/me').then(r => r.status)`);
   check('dave: session cookie does not authenticate /api', apiWithCookie === 401, `status ${apiWithCookie}`);
   await logout(b);
 
