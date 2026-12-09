@@ -95,6 +95,10 @@ Tests: `mvn test` (no IdP needed).
 
 Schema is managed by Hibernate `ddl-auto=update`. That's fine for a hackspace toy; add Flyway if it gets serious.
 
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the prioritised open items, decisions so far and hand-off notes.
+
 ## Known limitations
 
 - In `roles` mode, a browser session keeps the permissions it had at login. Role changes in Keycloak apply on the next

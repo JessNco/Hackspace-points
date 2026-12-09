@@ -1,0 +1,227 @@
+# Hackspace Points: roadmap and open items
+
+This is the hand-off for the next (multi-agent) session. Priorities: **P0** = do first, since it unblocks or touches
+everything. **P1** = agreed and wanted next. **P2** = agreed but later. **Parked** = written down on purpose and not
+scheduled. **Q** = open question for the humans: make a sensible default, note it, and don't block on it.
+
+## State at hand-off (2026-12-09)
+
+- Code lives on branch **`hackspace-points`** (8 commits). **`master` is empty.** To bring it over:
+  `git -C /opt/malvm/hackspace-points merge --ff-only hackspace-points`. This should fast-forward the unborn branch,
+  but it hasn't been tested. Afterwards the old worktree at `.claude/worktrees/hackspace-points` can be removed with
+  `git worktree remove`. There's no remote.
+- Stack: Spring Boot 3.5.7, Java 21, Maven, JPA (H2 file by default, Postgres driver included but untested),
+  Thymeleaf (no JS framework), Spring Security (OIDC login for the UI, JWT resource server for `/api/**`).
+- Authorization has two modes behind `TaskAuthz`: `roles` (token roles/groups/scopes → claim/manage/delete) and `uma`
+  (Keycloak Authorization Services; hand-rolled client in `security/uma/KeycloakUmaClient`).
+- Points: linear ramp with a cap (`domain/Points.java`). There's no dead time yet.
+- Light/dark themes are done. They follow the OS, with an Auto/Light/Dark toggle in the header (`static/js/theme.js`).
+- Tests: `mvn test` (20 tests, no IdP needed). Browser e2e: `dev/e2e/` (headless Chromium over CDP, 37 checks,
+  needs the dev Keycloak and the app running with an empty DB). Dev Keycloak: `podman compose -f "$PWD/dev/compose.yaml" up -d`.
+
+### Gotchas the next session will hit
+
+- The app does OIDC discovery **at startup**: start Keycloak first, or the app exits.
+- MockMvc `oidcLogin()`/`jwt()` inject authorities directly. They bypass `ClaimsAuthorityMapper` and the API/browser
+  chain separation, so check those against the real Keycloak (see `dev/e2e`).
+- Keycloak realm import rejects unknown JSON fields (e.g. `_comment`).
+- `podman compose -f dev/compose.yaml` failed on a relative path; use `"$PWD/dev/compose.yaml"`.
+- Thymeleaf runs `th:replace` before `th:if` on the same element, so wrap it in `th:block`.
+- springdoc **3.x is Spring Boot 4 only**. Use **springdoc 2.10.1** (built on Boot 3.5.16).
+- Defining your own `PrometheusMeterRegistry` bean makes Boot's Prometheus auto-config back off (see P1 metrics).
+
+## Decisions already made (by the user)
+
+- Light **and** dark themes (done).
+- Version the API now; enable springdoc-openapi.
+- htmx as **progressive enhancement**: everything must fully work with JS off, and be dynamic with JS on.
+- Make it installable (web manifest / PWA).
+- Dead time: yes, and take all the suggestions (disabled button with countdown, server-side refusal, celebration page).
+- Celebration page must be **customisable per member later** ("what's most dopaminey for me").
+- Curve shape and dead time belong together. **Logistic is the default curve, with some dead time.** Exponential can be
+  a "sudden jump" or a time-offset ramp. A single step is basically dead time.
+- Emit events (MQTT suggested) when things happen. The backend should be **stateless** (scale out, no in-memory state).
+- Notifications: pluggable via **Java SPI**.
+- QR sheet generator: yes (it was the user's idea).
+- Big alert/kiosk display, joint claiming, seasonal leaderboards, iCal feed, Prometheus: yes.
+- Prometheus split: the **management/actuator port gets everything** (app + task metrics); the **public port only gets
+  task-level metrics** ("what's actually running").
+- Later / write down: image uploads, sensor integration, streaks & badges, timer pausing (with "needed now" + disable).
+
+---
+
+## P0: foundations (do first, sequentially; touches nearly every file)
+
+### P0.1 Flyway migrations
+Schema changes are about to come thick and fast (curves, dead time, members, events state), and `ddl-auto=update`
+can't add NOT NULL columns with defaults to existing rows. Add Flyway, baseline the current schema as `V1`, switch
+`ddl-auto` to `validate`, and test on H2 and Postgres.
+
+### P0.2 API v1 + OpenAPI
+- Move `/api/**` → `/api/v1/**` (`web/ApiController`, `SecurityConfig.apiChain` matchers, tests, `dev/e2e/*.sh`,
+  README). No external users yet, so **drop** the unversioned paths (no alias).
+- Add `org.springdoc:springdoc-openapi-starter-webmvc-ui:2.10.1`. Serve the spec at `/api/v1/openapi.json` and
+  Swagger UI at `/api/docs`. Declare the bearer-JWT security scheme. Permit the docs paths publicly (when public-read).
+- Contract rule from now on: only add fields within v1; anything breaking goes to v2.
+
+## P1: agreed features
+
+Grouped into workstreams that can run in parallel once P0 is merged. Hotspots that cause merge conflicts:
+`domain/Task.java`, `service/TaskService.java`, `templates/fragments.html`, `templates/task.html`, `SecurityConfig`,
+`application.yml`, `pom.xml`. Give each one a single owning stream, or serialise the changes to it.
+
+### Stream A: claim mechanics (owns Task/TaskService/Points)
+
+**A1. Dead time + curve shapes.**
+- New task fields: `curve` (`LOGISTIC` default for new tasks, `LINEAR` for existing rows), `deadTime`, `steepness`
+  (logistic, default 6) and `startMultiplier` (exponential, default 1).
+- Multiplier `m(t)`, where `s = elapsed / interval` and points = `round(base × min(m, cap))`:
+  - `LINEAR`: `m = s` (today's behaviour).
+  - `LOGISTIC`: `m = cap / (1 + (cap − 1)·e^(−k(s − 1)))`. Exactly 1 at due, tends to `cap`, near 0 at completion.
+    When `cap ≤ 1`, fall back to linear.
+  - `EXPONENTIAL`: `m = start · 2^((t − deadTime) / interval)` for `t ≥ deadTime`. The jump at the end of dead time is
+    `start` (the "sudden jump"); dead time acts as the offset. With `start = 1, deadTime = 0` it's "×1 at completion,
+    then grows".
+  - `STEP`: `m = floor(s)`, one step per interval up to the cap. One step is effectively dead time.
+- Dead time gates claiming for every curve: no points and no claims until it has passed. Enforce a server-side minimum
+  of about 1 minute against double presses. A claim inside dead time gets 409 on the API and a friendly message in the UI.
+- Defaults for new tasks: logistic, with dead time around 10–15% of the interval (Q: confirm).
+- Curve preview: a server-rendered inline SVG on the task form and page, so it works with no JS.
+  The htmx stream adds a live preview as fields change.
+
+**A2. Members.** A `Member` entity (sub, displayName, firstSeen, lastSeen, preferences), upserted on UI login and on API
+use. Joint claims and celebration preferences need it.
+
+**A3. Celebration page.**
+- After a claim, redirect (POST-redirect-GET) to `/t/{slug}/done/{completionId}`.
+- It shows the points earned, new season total, rank and rank change, and the next time the task is claimable.
+  Confetti should be CSS-only, so it works without JS.
+- Make the **style pluggable**: a `CelebrationStyle` registry, plus a per-member preference with a small settings page.
+  Ship 2–3 styles (confetti, calm, stats nerd) so the "per-member choice" hook is real from day one.
+
+**A4. Joint claiming.**
+- The claimer adds co-claimers from known members. Each participant gets a `Completion` row sharing a `claimGroupId`.
+- Q: split the pot equally (remainder to the claimer), or full points each? Default: **equal split**.
+- Q: who counts as an eligible co-claimer? There's no token for them, so their permission can't be checked live.
+  Default: a member who has made at least one claim themselves. Note the gap.
+
+**A5. Extra data per task** (e.g. "bought milk" → use-by date). This came from the first round of questions and wasn't
+answered in the second, but it's clearly wanted.
+- Each task defines optional extra fields (date/number/text/choice) filled in at claim time. Store them as JSON on the
+  Completion and show them on the task page.
+- Optionally, a date field drives "next due" (milk ramps up as the use-by date gets close).
+- Q: confirm the priority (P1 assumed).
+
+### Stream B: frontend (owns templates/static)
+
+**B1. htmx progressive enhancement.**
+- Vendor htmx 2.0.11 locally, with no CDN. npm integrity
+  `sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==`.
+- `hx-boost` on body, so links and forms become AJAX with full fallback.
+- Fragment endpoints for the task list, a task's points block and the leaderboards. They poll (`hx-trigger="every 20s"`)
+  in place of the meta refresh. Keep the meta refresh inside `<noscript>`.
+- Claim via `hx-post`, swapping in the celebration.
+- Delete: `hx-confirm` with JS, and a GET confirmation page as the no-JS fallback (no blind POST).
+- Live curve preview while editing.
+- Acceptance: run the e2e scenario twice, once with JS disabled (CDP `Emulation.setScriptExecutionDisabled`) and once enabled.
+
+**B2. Installable PWA.**
+- Add `manifest.webmanifest` (name, theme colours for light and dark, an SVG icon plus 192/512 PNGs).
+- Add a service worker that caches **static assets only**, with an offline fallback page. **Never cache authenticated
+  HTML or API responses.**
+
+**B3. Kiosk / "big alerty thing".** A `/kiosk` wall display:
+- huge tiles sorted by urgency
+- maxed and overdue tasks highlighted or flashing
+- a QR code per urgent task to scan and claim
+- season leaderboard
+- auto-refresh (htmx, with meta refresh as the fallback)
+
+Q: should it work anonymously (public-read) or need a kiosk login? Default: public-read.
+
+**B4. QR sheet generator.**
+- ZXing core 3.5.4, rendering SVG by hand from the BitMatrix.
+- `/t/{slug}/qr.svg` plus a printable `/qr` sheet: a grid of cards with QR, name, interval and a short URL, with print CSS.
+- Pick tasks and size per sheet.
+- Needs `hackspace.public-base-url` config, falling back to the request URL behind forwarded headers.
+
+### Stream C: platform (owns config/infra)
+
+**C1. Events + notifications SPI.**
+- One SPI: `space.hackspace.points.spi.EventSink`, discovered via `java.util.ServiceLoader` (drop-in jars) **and**
+  Spring beans.
+- Events: `task.created/updated/archived`, `task.claimed` (participants, points, extra data), `task.claimable`
+  (dead time over), `task.due`, `task.maxed`.
+- Deliver after commit (`@TransactionalEventListener(AFTER_COMMIT)`). A failing sink must never break a claim; consider
+  an outbox table for at-least-once delivery.
+- Built-in sinks:
+  - **MQTT**: HiveMQ client 1.4.2 or Paho 1.2.5. Topic `hackspace/points/<event>/<slug>`, JSON payload, optional
+    retained per-task state topic.
+  - **Webhook**: generic JSON, or Discord/Slack payload formats.
+  - **Log**.
+- Time-based events (`claimable`/`due`/`maxed`) need a scheduler. It must be safe with several instances: claim the
+  transition in the DB (conditional `UPDATE … WHERE alert_level < X`) so exactly one instance emits.
+- Q: broker details, topic naming, QoS, and whether to retain state.
+
+**C2. Metrics.**
+- Add `micrometer-registry-prometheus`.
+- Management server on its own port (`MANAGEMENT_PORT`, default 9090, bound to 127.0.0.1) exposing `prometheus`,
+  `health`, `info` and `metrics`: **all** app + JVM + task metrics.
+- Public `GET /metrics` on the main port exposing **only task metrics** (`hackspace_task_points{task}`,
+  `…_due_ratio`, `…_claimable`, `hackspace_claims_total{task}`, `hackspace_points_awarded_total`).
+- Implementation: keep a private `PrometheusMeterRegistry` inside a component (**not a bean**). Bind the same
+  `MeterBinder`/`MultiGauge`s to both it and Boot's registry, refreshed on a schedule.
+- Check that the security filter chains don't intercept the management port in a surprising way.
+- Q: should public `/metrics` be anonymous, or need a token? Default: follow public-read.
+
+**C3. Stateless backend.** Make any instance able to serve any request:
+- Spring Session JDBC for HTTP sessions.
+- Store OAuth2 authorized clients **in the session** (`HttpSessionOAuth2AuthorizedClientRepository`). Today UMA mode
+  uses the in-memory `AuthorizedClientService`, which must change; `UserAccessTokens` should use
+  `DefaultOAuth2AuthorizedClientManager`.
+- Caches (UMA PAT, collection id) are fine to keep per instance.
+- Acceptance: two app instances on different ports against one Postgres (podman). Log in via instance A and claim via
+  instance B. This also closes "Postgres untested".
+
+**C4. Seasonal leaderboards + iCal.**
+- Seasons are computed from dates (no table). `hackspace.season = QUARTER|MONTH|YEAR` (Q: default QUARTER?).
+  Add a season selector, previous-season winners, and keep all-time.
+- `/calendar.ics`: RFC 5545 (CRLF, line folding, escaping), one VEVENT per task at its next due time, optionally a
+  "claimable from" event. Public when public-read.
+
+## P2: agreed, later
+
+- **Image uploads**: task photos and optional or required "proof" photos on claim. Multipart, size and type limits,
+  storage on disk or S3, served with safe headers, permission checks. Needs the stateless story (C3), so use shared
+  storage, not local disk, when running more than one instance.
+- **Sensor integration**: `POST /api/v1/tasks/{slug}/events` for machine clients (Keycloak client-credentials with a
+  `points:sensor` scope). Plus a **Java SPI** for sensor-source plugins (MQTT subscriber, Home Assistant, Shelly). The
+  user's "spi" may have meant Java SPI rather than the hardware bus; this design covers both.
+  - Actions per task: open a task (dishwasher finished → "unload" becomes claimable), start dead time, verify a claim.
+  - Hardware notes: Shelly plug with power monitoring (no wiring), Raspberry Pi + MCP3008 (hardware SPI ADC) + current
+    clamp, a reed switch on the door, ESP32/ESPHome.
+- **Streaks & badges**.
+- **Timer pausing**: pause all timers while the space is closed or on holiday, together with a per-task **"needed now"**
+  boost and a per-task **disable**.
+- **Matrix notifier** (as an EventSink plugin).
+- **Celebration customisation** beyond the starter styles: member-uploaded sounds/GIFs, etc.
+
+## Parked / open items not yet decided
+
+- **Undo a claim** within N minutes (suggested; unanswered). Interacts with events (emit `task.claim_undone`).
+- **Replace the hand-rolled UMA client** with Keycloak's `keycloak-authz-client` (suggested; unanswered).
+- **0-point claims**: allow and log them, or refuse? Dead time mostly removes the problem. Default: allow.
+- **Privacy**: with public-read, leaderboards show usernames to anonymous visitors. Add a config option to hide names?
+- **Production deployment**: which IdP and realm, TLS / reverse proxy, real client secrets, backups.
+- **Role changes in roles mode** only reach a browser session at the next login (documented). Revisit if it matters.
+- **Renaming a task** doesn't update its UMA resource display name (cosmetic).
+
+## Suggested execution order for a multi-agent session
+
+1. One agent: P0.1 Flyway → P0.2 API v1 + springdoc. Merge.
+2. In parallel, each in its own worktree:
+   - **A** (A1 → A2 → A3 → A4 → A5)
+   - **B** (B1 → B2 → B4 → B3). Coordinate with A on `task.html`; A3's celebration template is shared.
+   - **C** (C3 → C1 → C2 → C4). C3 first, because sessions affect UMA token handling.
+3. Integration pass: run the full `mvn test`, `dev/e2e` with JS on and off, UMA-mode e2e, the two-instance Postgres
+   test, and screenshots in light and dark.
