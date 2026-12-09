@@ -146,6 +146,69 @@ class TaskAlertScannerTest {
         assertThat(after).containsExactly("task.claimable " + first.getSlug(), "task.due " + first.getSlug());
     }
 
+    /** Archive, so the whole-table scans of the other test don't see it. */
+    private void retire(Task t) throws Exception {
+        Task fresh = tasks.findById(t.getId()).orElseThrow();
+        fresh.archive();
+        tasks.save(fresh);
+        drain();
+    }
+
+    private Task task(String slug, Duration deadTime) {
+        Task t = new Task(slug, slug, "", Duration.ofHours(1), 10, 3, clock.instant(), "seed");
+        t.configureRamp(space.hackspace.points.domain.Curve.LINEAR, deadTime, 6, 1);
+        return t;
+    }
+
+    /**
+     * A claim that commits after the scanner read the task but before its compare-and-set UPDATE must not let the
+     * scanner announce the old cycle's levels (task.due/maxed for a task that was just done).
+     */
+    @Test
+    void claimBetweenReadAndUpdateSuppressesStaleEvents() throws Exception {
+        Task t = tasks.save(task("alert-race-" + System.nanoTime(), Duration.ofMinutes(1)));
+        try {
+            claimBetweenReadAndUpdateSuppressesStaleEvents(t);
+        } finally {
+            retire(t);
+        }
+    }
+
+    private void claimBetweenReadAndUpdateSuppressesStaleEvents(Task t) throws Exception {
+        String slug = t.getSlug();
+        drain();
+        scanner.scanTask(t.getId(), clock.instant()); // first sighting
+        clock.advance(Duration.ofHours(4)); // past due and past the cap
+
+        scanner.beforeCompareAndSet = id -> {
+            if (id != t.getId()) {
+                return;
+            }
+            Thread other = new Thread(() -> service.claim(new TestingAuthenticationToken("bob", "x", "PERM_CLAIM"),
+                    slug)); // another instance's claim, in its own transaction, commits now
+            other.start();
+            try {
+                other.join(10000);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        int emitted;
+        try {
+            emitted = scanner.scanTask(t.getId(), clock.instant());
+        } finally {
+            scanner.beforeCompareAndSet = id -> { };
+        }
+        assertThat(emitted).isZero();
+        assertThat(tasks.findById(t.getId()).orElseThrow().getLastDoneAt()).isEqualTo(clock.instant());
+        assertThat(drain()).noneMatch(s -> s.startsWith("task.due") || s.startsWith("task.maxed")
+                || s.startsWith("task.claimable"));
+
+        // the next scan sees the new cycle: still in dead time, nothing to announce
+        scanner.scanTask(t.getId(), clock.instant());
+        assertThat(drain()).isEmpty();
+    }
+
     private static java.util.Map<String, Long> count(List<String> events) {
         return events.stream().map(s -> s.substring(0, s.indexOf(' ')))
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
