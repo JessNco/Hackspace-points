@@ -77,7 +77,7 @@ Grouped into workstreams that can run in parallel once P0 is merged. Hotspots th
 ### Stream A: claim mechanics (owns Task/TaskService/Points): DONE (2026-12-09, branch `stream-a`)
 
 A1–A5 are done. Migrations are V10–V13, verified on H2 and on Postgres 17, including an upgrade from a P0
-database that already had rows. Tests: 48 in `mvn test`. The e2e scenario passes 60/60 on port 8081, with
+database that already had rows. Tests: 49 in `mvn test`. The e2e scenario passes 61/61 on port 8081, with
 light, dark and reduced-motion screenshots.
 
 What was built, and where it deviates or makes a choice:
