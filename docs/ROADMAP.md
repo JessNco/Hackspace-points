@@ -414,6 +414,34 @@ Deviations / open questions:
   arrives unstyled: either add `features.css` to the shared head fragment or `hx-boost="false"` those links. Please confirm.
 - `pastWinners` runs one query per past season (capped at 40). Fine at hackspace scale.
 
+## Post-merge fixes (2026-12-09, branch `integration-fixes`)
+
+Known issues after merging streams A–D, each fixed in its own commit with a test:
+
+1. **QR/calendar caching:** `Cache-Control: max-age=…, private` with public-read, `no-store` without (was public
+   `max-age`, which also dropped Spring Security's no-store). README recommends `HACKSPACE_PUBLIC_BASE_URL` in production.
+2. **Slack/Discord injection:** names are escaped (`& < >` for Slack; markdown, `<` and `@` for Discord, plus
+   `allowed_mentions: {parse: []}`).
+3. **Webhook secrets in logs:** URLs are parsed once; malformed ones are skipped and logged as `scheme://host/…` only.
+4. **Actuator on the main port** (`MANAGEMENT_PORT == PORT`): prometheus/metrics/info need the admin permission
+   (`PERM_DELETE`); health and `/healthz` stay public. That mode also **failed to start** (Boot rejects a management
+   address without a separate port, and `application.yml` always sets one), so the address is now dropped in that case.
+5. **Alert scanner stale events:** the CAS `UPDATE` also requires `task.last_done_at` to be unchanged.
+6. **Scanner noise:** `task.claimable` only for tasks with a configured dead time > 0.
+7. **Claims metric:** `hackspace_claims_total` counts claim groups, not participant rows.
+8. **iCal:** due events use `Task.dueAt()` (due-date overrides), plus a `claimable-<slug>@host` event while a
+   configured dead time is running.
+9. **Celebration season:** total, claim count and rank come from `SeasonService` (`HACKSPACE_SEASON`), so they agree with
+   the index and `/leaderboard`. The season is named "Q4 2026", "December 2026" or "2026".
+10. **htmx e2e:** waits out dead time, claims its own tasks and expects the celebration page.
+11. **Management port default 9190** (9090 clashes with Cockpit and Prometheus).
+
+Verified: `mvn test` 160 tests green (142 before). On :8082 with a fresh H2 DB: `seed.sh`, then `scenario.mjs` 62/62,
+then `htmx.mjs` 38/38. Same-port mode (`PORT=MANAGEMENT_PORT=8082`) checked with real Keycloak tokens: prometheus,
+metrics and info gave 401 anonymous, 403 for alice and 200 for carol; health was 200 for everyone.
+`MANAGEMENT_ADDRESS` now goes through `hackspace.management-address` plus `metrics/SamePortManagementAddress`
+(an `EnvironmentPostProcessor`), because Boot refuses any management address on the main port.
+
 ## P2: agreed, later
 
 - **Image uploads**: task photos and optional or required "proof" photos on claim. Multipart, size and type limits,
