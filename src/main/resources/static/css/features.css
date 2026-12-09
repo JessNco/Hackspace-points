@@ -28,7 +28,8 @@ table.board tr.podium td { font-size: 1.08rem }
 @page { size: A4 portrait; margin: 10mm }
 @media print {
   header, .no-print { display: none !important }
-  html, body { background: #fff !important; color: #000 !important }
+  :root, :root[data-theme] { color-scheme: light !important }
+  html, body { background: #fff !important; color: #000 !important; print-color-adjust: exact }
   .qr-sheet { padding: 0; overflow: visible }
   .qr-page { margin: 0; box-shadow: none; break-after: page; break-inside: avoid }
   .qr-page + .qr-page { margin-top: 0 }
@@ -65,7 +66,7 @@ body.kiosk { font-size: clamp(16px, 1.25vw, 28px); min-height: 100vh }
 .k-tile.urgent { border-color: var(--bad); border-left-color: var(--bad); box-shadow: 0 0 0 2px var(--bad) }
 .k-tile.urgent .k-pts, .k-tile.urgent .k-status { color: var(--bad) }
 /* maxed out: solid red tile that pulses */
-.k-tile.maxed { background: var(--bad); border-color: var(--bad); color: var(--bad-fg);
+.k-tile.maxed { background: color-mix(in srgb, var(--bad) 82%, #000); border-color: var(--bad); color: var(--bad-fg);
                 animation: k-pulse 1.4s ease-in-out infinite }
 .k-tile.maxed .k-pts, .k-tile.maxed .k-status, .k-tile.maxed .k-every, .k-tile.maxed .k-pts small,
 .k-tile.maxed .k-qr figcaption { color: var(--bad-fg) }
