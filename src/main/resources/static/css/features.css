@@ -7,3 +7,30 @@ table.board th { text-align: left; padding: 4px 6px; color: var(--mut); font-wei
                  border-bottom: 1px solid var(--line) }
 table.board th.r { text-align: right }
 table.board tr.podium td { font-size: 1.08rem }
+
+/* ---------- QR sheet: a white "paper" preview on screen, plain A4 pages in print */
+.qr-choose { display: flex; flex-wrap: wrap; gap: 6px 18px; border: 1px solid var(--line); border-radius: 6px }
+.qr-choose label { white-space: nowrap }
+.qr-body .row label { display: flex; gap: 6px; align-items: center }
+.qr-sheet { --cols: 2; --rows: 3; --qr: 45mm; padding: 0 20px 40px; overflow-x: auto }
+.qr-page { width: 190mm; height: 276mm; margin: 0 auto 20px; background: #fff; color: #000;
+           display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr);
+           box-shadow: 0 0 0 10mm #fff, 0 0 0 calc(10mm + 1px) var(--line) }
+.qr-card { outline: 1px dashed #8a8a8a; outline-offset: -.5px; padding: 3mm; overflow: hidden;
+           display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+           font-family: system-ui, sans-serif; color: #000 }
+.qr-code { width: var(--qr); height: var(--qr); flex: none }
+.qr-code svg { display: block; width: 100%; height: 100% }
+.qr-name { font-weight: 700; font-size: 13pt; line-height: 1.15; margin-top: 2mm }
+.qr-meta { font-size: 9pt; color: #333 }
+.qr-url { font: 8.5pt ui-monospace, monospace; color: #333; word-break: break-all }
+.qr-page + .qr-page { margin-top: calc(20mm + 20px) }
+@page { size: A4 portrait; margin: 10mm }
+@media print {
+  header, .no-print { display: none !important }
+  html, body { background: #fff !important; color: #000 !important }
+  .qr-sheet { padding: 0; overflow: visible }
+  .qr-page { margin: 0; box-shadow: none; break-after: page; break-inside: avoid }
+  .qr-page + .qr-page { margin-top: 0 }
+  .qr-page:last-child { break-after: auto }
+}

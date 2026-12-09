@@ -1,10 +1,12 @@
 package space.hackspace.points.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -27,6 +29,7 @@ import space.hackspace.points.domain.Completion;
 import space.hackspace.points.domain.CompletionRepository;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.domain.TaskRepository;
+import space.hackspace.points.qr.QrDecode;
 
 /** Stream D pages and API additions with public-read on (the default). */
 @SpringBootTest
@@ -106,5 +109,40 @@ class FeaturePagesIntegrationTest {
                 .andExpect(content().string(containsString("Season <span>2025-Q4</span>")))
                 .andExpect(content().string(containsString("1 Oct 2025 – 31 Dec 2025")));
         mvc.perform(get("/leaderboard").param("season", "nope")).andExpect(status().isBadRequest());
+    }
+
+    // ---------------------------------------------------------------- D1 QR
+
+    @Test
+    void qrSvgEncodesTheAbsoluteTaskUrlFromTheRequest() throws Exception {
+        Task t = task("Empty the bins");
+        String svg = mvc.perform(get("/t/" + t.getSlug() + "/qr.svg")).andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("image/svg+xml")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(QrDecode.decode(svg)).isEqualTo("http://localhost/t/" + t.getSlug());
+
+        // behind a reverse proxy (server.forward-headers-strategy=framework)
+        String proxied = mvc.perform(get("/t/" + t.getSlug() + "/qr.svg")
+                        .header("X-Forwarded-Proto", "https").header("X-Forwarded-Host", "points.example.net"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(QrDecode.decode(proxied)).isEqualTo("https://points.example.net/t/" + t.getSlug());
+
+        mvc.perform(get("/t/no-such-task/qr.svg")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void qrSheetListsChosenTasksWithDecodableCodes() throws Exception {
+        Task a = task("Sheet alpha"), b = task("Sheet beta");
+        String all = mvc.perform(get("/qr")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(all).contains("Sheet alpha", "Sheet beta", "localhost/t/" + a.getSlug(), "every 1 day")
+                .contains("class=\"qr-page\"");
+
+        String one = mvc.perform(get("/qr").param("task", b.getSlug()).param("size", "L").param("perPage", "4"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(one).contains("localhost/t/" + b.getSlug()).doesNotContain("localhost/t/" + a.getSlug())
+                .contains("--cols:2;--rows:2;--qr:65.0mm");
+        int start = one.indexOf("<svg xmlns"), end = one.indexOf("</svg>", start) + 6;
+        assertThat(QrDecode.decode(one.substring(start, end))).isEqualTo("http://localhost/t/" + b.getSlug());
     }
 }
