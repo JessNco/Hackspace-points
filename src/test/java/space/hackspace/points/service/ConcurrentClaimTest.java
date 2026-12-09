@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -24,7 +25,7 @@ import space.hackspace.points.MutableClock;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.domain.TaskRepository;
 
-/** Double-clicks / two people at once: exactly one gets the pot, the other gets 0, nobody gets an error. */
+/** Double-clicks / two people at once: exactly one gets the pot, the other is refused (dead time, 409). */
 @SpringBootTest
 @ActiveProfiles("test")
 class ConcurrentClaimTest {
@@ -61,10 +62,17 @@ class ConcurrentClaimTest {
                 }
                 go.countDown();
                 List<Integer> points = new ArrayList<>();
+                int refused = 0;
                 for (Future<Integer> f : results) {
-                    points.add(f.get()); // throws if a claim errored
+                    try {
+                        points.add(f.get());
+                    } catch (ExecutionException e) {
+                        assertThat(e.getCause()).isInstanceOf(NotClaimableException.class);
+                        refused++;
+                    }
                 }
-                assertThat(points).containsExactlyInAnyOrder(10, 0);
+                assertThat(points).containsExactly(10);
+                assertThat(refused).isEqualTo(1);
             }
         } finally {
             pool.shutdownNow();

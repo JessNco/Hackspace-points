@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="celebration">
+    <div class="card center celebrate-card celebrate-calm">
+        <div class="calm-check" aria-hidden="true">✓</div>
+        <h2 th:text="|Thank you, ${c.who}.|">Thank you, alice.</h2>
+        <p><span th:text="|“${c.task.name}” is done.|">The bins are done.</span>
+            <span th:text="|You earned ${c.points} ${c.points == 1 ? 'point' : 'points'}.|">You earned 10 points.</span></p>
+        <p th:replace="~{celebrate/common :: joint}"></p>
+        <ul th:replace="~{celebrate/common :: extra}"></ul>
+        <dl th:replace="~{celebrate/common :: stats}"></dl>
+    </div>
+</th:block>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="celebration">
+    <div class="card celebrate-card celebrate-nerd">
+        <h2><span th:text="|+${c.points}|">+10</span> <small class="mut" th:text="|for “${c.task.name}”|">for the bins</small></h2>
+        <p th:replace="~{celebrate/common :: joint}"></p>
+        <ul th:replace="~{celebrate/common :: extra}"></ul>
+        <table class="nerd-table">
+            <tr><th>Pot</th><td th:text="|${c.potTotal} of max ${c.maxPoints} (${c.percentOfMax}%)|">10 of 30</td></tr>
+            <tr><th>Curve</th><td th:text="|${c.task.curve}, dead time ${c.task.deadTime}|">Logistic</td></tr>
+            <tr><th>Left undone for</th><td th:text="|${c.waited} (${c.waitedRatio} the interval, ${c.task.every})|">3 days</td></tr>
+            <tr><th th:text="|${c.seasonName} total|">Season</th><td th:text="|${c.seasonTotal} points from ${c.seasonClaims} ${c.seasonClaims == 1 ? 'claim' : 'claims'}|">120</td></tr>
+            <tr><th>All-time total</th><td th:text="${c.allTimeTotal}">300</td></tr>
+            <tr><th>Rank</th><td th:text="|#${c.rank} of ${c.rankedMembers} · ${c.rankChange}|">#2 of 5</td></tr>
+            <tr><th>Next claimable</th>
+                <td th:text="${c.claimableNow} ? 'now' : |in ${c.nextClaimableIn} (at ${c.nextClaimableAt})|">in 5 minutes</td></tr>
+            <tr><th>Claim #</th><td th:text="|${c.completionId}, ${c.doneAgo}|">42</td></tr>
+        </table>
+    </div>
+</th:block>
+</body>
+</html>

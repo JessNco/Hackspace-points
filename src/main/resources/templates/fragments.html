@@ -17,6 +17,7 @@
     <link rel="icon" th:href="@{/icons/icon.svg}" type="image/svg+xml">
     <link rel="apple-touch-icon" th:href="@{/icons/icon-192.png}">
     <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/claim.css}">
     <script th:src="@{/js/theme.js}"></script>
     <script th:src="@{/js/htmx.min.js}" defer></script>
     <script th:src="@{/js/app.js}" defer></script>
@@ -31,6 +32,7 @@
     <button type="button" id="theme-toggle" class="link" title="Theme">🌓 Auto</button>
     <th:block th:if="${user}">
         <span class="mut" th:text="${user.displayName}">alice</span>
+        <a th:href="@{/me/settings}">Settings</a>
         <form th:action="@{/logout}" method="post" class="inline" hx-boost="false"><button class="link">Log out</button></form>
     </th:block>
     <a th:unless="${user}" th:href="@{/oauth2/authorization/oidc}" hx-boost="false">Log in</a>
@@ -58,6 +60,7 @@
     <label>Cap (multiple of base it can grow to while overdue)<br>
         <input th:field="*{cap}" type="number" min="1" max="100" step="0.5" required></label>
     <div class="err" th:if="${#fields.hasErrors('cap')}" th:errors="*{cap}"></div>
+    <th:block th:replace="~{taskfields :: rampFields}"></th:block>
     <div><button th:text="${submit}">Save</button></div>
 </form>
 </body>

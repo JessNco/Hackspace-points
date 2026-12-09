@@ -143,7 +143,7 @@ public class SecurityConfig {
                     a.requestMatchers("/manifest.webmanifest", "/sw.js", "/icons/**", "/offline.html")
                             .permitAll();
                     if (props.publicRead()) {
-                        a.requestMatchers(HttpMethod.GET, "/", "/t/*").permitAll();
+                        a.requestMatchers(HttpMethod.GET, "/", "/t/*", "/fragments/curve").permitAll();
                         a.requestMatchers(HttpMethod.GET, "/t/*/qr.svg", "/qr", "/kiosk", "/leaderboard", "/calendar.ics").permitAll();
                         // htmx polling fragments of those same pages
                         a.requestMatchers(HttpMethod.GET, "/fragments/tasks", "/fragments/leaderboards",

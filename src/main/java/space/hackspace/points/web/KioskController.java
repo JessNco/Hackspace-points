@@ -64,7 +64,7 @@ public class KioskController {
         double ratio = t.dueRatio(now);
         boolean urgent = ratio >= 1;
         String url = urls.task(request, t.getSlug());
-        return new Tile(TaskView.of(t, now), ratio, urgent, ratio >= t.getCap(), PublicUrls.shortForm(url),
+        return new Tile(TaskView.of(t, now, seasons.zone()), ratio, urgent, ratio >= t.getCap(), PublicUrls.shortForm(url),
                 urgent ? QrSvg.render(url, "Scan to claim " + t.getName()) : null);
     }
 }

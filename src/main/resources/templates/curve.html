@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Server-rendered curve preview (stream A). Also served alone by GET /fragments/curve for live previews. -->
+<figure th:fragment="svg(c)" class="curve">
+    <svg th:attr="viewBox=|0 0 ${c.width} ${c.height}|, aria-label=${c.description}" role="img"
+         xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 150">
+        <title th:text="${c.description}">curve</title>
+        <rect class="curve-dead" th:attr="x=${c.left}, y=${c.top}, width=${c.deadX - c.left}, height=${c.bottom - c.top}"/>
+        <line class="curve-axis" th:attr="x1=${c.left}, y1=${c.bottom}, x2=${c.right}, y2=${c.bottom}"/>
+        <line class="curve-axis" th:attr="x1=${c.left}, y1=${c.top}, x2=${c.left}, y2=${c.bottom}"/>
+        <line class="curve-guide" th:attr="x1=${c.left}, y1=${c.baseY}, x2=${c.right}, y2=${c.baseY}"/>
+        <line class="curve-guide" th:attr="x1=${c.left}, y1=${c.capY}, x2=${c.right}, y2=${c.capY}"/>
+        <th:block th:each="k : ${c.ticks}">
+            <line class="curve-guide" th:attr="x1=${k.x}, y1=${c.top}, x2=${k.x}, y2=${c.bottom}"/>
+            <text class="curve-label" text-anchor="middle" th:attr="x=${k.x}, y=${c.bottom + 14}" th:text="${k.label}">due</text>
+        </th:block>
+        <path class="curve-area" th:attr="d=${c.area}"/>
+        <path class="curve-line" th:attr="d=${c.line}"/>
+        <text class="curve-label" text-anchor="end" th:attr="x=${c.left - 4}, y=${c.bottom + 4}">0</text>
+        <text class="curve-label" text-anchor="end" th:attr="x=${c.left - 4}, y=${c.baseY + 4}" th:text="${c.basePoints}">10</text>
+        <text class="curve-label" text-anchor="end" th:attr="x=${c.left - 4}, y=${c.capY + 4}"
+              th:if="${c.capY < c.baseY - 10}" th:text="${c.maxPoints}">30</text>
+        <text class="curve-label" text-anchor="end" th:attr="x=${c.right}, y=${c.bottom + 14}" th:text="${c.endLabel}">3 weeks</text>
+        <th:block th:if="${c.hasNow}">
+            <circle class="curve-now" r="4" th:attr="cx=${c.nowX}, cy=${c.nowY}"/>
+            <text class="curve-label curve-now-label"
+                  th:attr="x=${c.nowX > c.right - 70 ? c.nowX - 6 : c.nowX + 6}, y=${c.nowY < c.top + 16 ? c.nowY + 16 : c.nowY - 6}, text-anchor=${c.nowX > c.right - 70 ? 'end' : 'start'}"
+                  th:text="${c.nowLabel}">now</text>
+        </th:block>
+    </svg>
+    <figcaption class="mut" th:text="${c.description}">curve</figcaption>
+</figure>
+</body>
+</html>

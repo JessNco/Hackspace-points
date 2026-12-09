@@ -3,12 +3,17 @@ package space.hackspace.points.web;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,11 +27,15 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import space.hackspace.points.domain.Curve;
+import space.hackspace.points.domain.ExtraField;
 import space.hackspace.points.domain.LeaderboardEntry;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
 import space.hackspace.points.security.Perm;
 import space.hackspace.points.season.SeasonService;
+import space.hackspace.points.service.ClaimRequest;
+import space.hackspace.points.service.NotClaimableException;
 import space.hackspace.points.service.TaskForm;
 import space.hackspace.points.service.TaskService;
 
@@ -36,15 +45,41 @@ import space.hackspace.points.service.TaskService;
 public class ApiController {
 
     public record TaskDto(String slug, String name, String description, long intervalSeconds, int basePoints,
-                          double cap, int currentPoints, int maxPoints, Instant lastDoneAt, String url) {
+                          double cap, int currentPoints, int maxPoints, Instant lastDoneAt, String url,
+                          @Schema(description = "Ramp shape") Curve curve,
+                          @Schema(description = "Configured dead time after each claim (no points, no claims); "
+                                  + "at least 60 s is always enforced") long deadTimeSeconds,
+                          @Schema(description = "Logistic steepness k") double steepness,
+                          @Schema(description = "Exponential multiplier when dead time ends") double startMultiplier,
+                          @Schema(description = "End of dead time: claims before this get 409") Instant claimableAt,
+                          boolean claimable,
+                          @Schema(description = "When the task is due (worth its base points)") Instant dueAt,
+                          @Schema(description = "Data asked for when claiming") List<ExtraField> extraFields) {
         static TaskDto of(Task t, Instant now) {
             return new TaskDto(t.getSlug(), t.getName(), t.getDescription(), t.getInterval().toSeconds(),
                     t.getBasePoints(), t.getCap(), t.currentPoints(now), t.maxPoints(), t.getLastDoneAt(),
-                    "/t/" + t.getSlug());
+                    "/t/" + t.getSlug(), t.getCurve(), t.getDeadTime().toSeconds(), t.getSteepness(),
+                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.dueAt(), t.getExtraFields());
         }
     }
 
-    public record ClaimDto(String slug, String who, int points) {
+    public record ClaimDto(String slug, String who,
+                           @Schema(description = "Points you got (your share of a joint claim)") int points,
+                           @Schema(description = "Id of your completion; the celebration page is "
+                                   + "/t/{slug}/done/{completionId}") long completionId,
+                           @Schema(description = "Whole pot, before splitting") int potTotal,
+                           @Schema(description = "Everyone credited, claimer first") List<ParticipantDto> participants,
+                           @Schema(description = "When the task can be claimed again") Instant claimableAt,
+                           @Schema(description = "Extra field values recorded, normalised") Map<String, String> data) {
+        static ClaimDto of(TaskService.ClaimResult r) {
+            return new ClaimDto(r.task().getSlug(), r.who(), r.points(), r.completion().getId(), r.pot(),
+                    r.participants().stream().map(c -> new ParticipantDto(c.getUserSub(), c.getUserName(),
+                            c.getPoints(), c.isClaimer())).toList(),
+                    r.task().claimableAt(), r.completion().getData());
+        }
+    }
+
+    public record ParticipantDto(String sub, String name, int points, boolean claimer) {
     }
 
     public record MeDto(String sub, String name, Set<String> authorities, Set<Perm> permissions,
@@ -87,10 +122,26 @@ public class ApiController {
         service.archive(auth, slug);
     }
 
+    /** Body is optional: {@code {"coClaimers":["bob"],"data":{"use-by":"2026-12-12"}}}. 409 during dead time. */
     @PostMapping("/tasks/{slug}/claim")
-    ClaimDto claim(@PathVariable String slug, Authentication auth) {
-        TaskService.ClaimResult r = service.claim(auth, slug);
-        return new ClaimDto(r.task().getSlug(), r.who(), r.points());
+    ClaimDto claim(@PathVariable String slug, @RequestBody(required = false) ClaimRequest body, Authentication auth) {
+        return ClaimDto.of(service.claim(auth, slug, body == null ? ClaimRequest.NONE : body));
+    }
+
+    /** Claim during dead time: 409 with the time it becomes claimable. */
+    @ExceptionHandler(NotClaimableException.class)
+    ProblemDetail notClaimable(NotClaimableException e) {
+        ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getReason());
+        p.setTitle("Not claimable yet");
+        p.setProperty("claimableAt", e.getClaimableAt());
+        return p;
+    }
+
+    /** Other refusals from the service (400 bad co-claimer / extra data, 404, ...) with their reason. */
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    org.springframework.http.ResponseEntity<ProblemDetail> refused(org.springframework.web.server.ResponseStatusException e) {
+        return org.springframework.http.ResponseEntity.status(e.getStatusCode())
+                .body(ProblemDetail.forStatusAndDetail(e.getStatusCode(), e.getReason()));
     }
 
     @GetMapping("/leaderboard")

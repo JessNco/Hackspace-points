@@ -35,7 +35,7 @@ public class FragmentController {
     @GetMapping("/tasks")
     String tasks(Model model, Authentication auth) {
         Instant now = service.now();
-        model.addAttribute("tasks", service.listByPoints().stream().map(t -> TaskView.of(t, now)).toList());
+        model.addAttribute("tasks", service.listByPoints().stream().map(t -> TaskView.of(t, now, seasons.zone())).toList());
         model.addAttribute("canCreate", service.canCreate(auth));
         return "index :: taskList";
     }
@@ -57,8 +57,11 @@ public class FragmentController {
         Task t = service.get(slug); // 404 for unknown or archived tasks
         Instant now = service.now();
         model.addAttribute("now", now);
-        model.addAttribute("task", TaskView.of(t, now));
-        model.addAttribute("history", service.history(t, 1));
+        model.addAttribute("task", TaskView.of(t, now, seasons.zone()));
+        // enough rows to fold the latest joint claim (one row per participant) into a single "last done by"
+        java.util.List<space.hackspace.points.domain.Completion> raw = service.history(t, 20);
+        model.addAttribute("history", raw);
+        model.addAttribute("rows", HistoryRow.of(raw, c -> service.extraDataLines(t, c), 1));
         model.addAttribute("createdAgo", TaskView.ago(t.getCreatedAt(), now));
         return "task :: points";
     }

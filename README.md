@@ -4,9 +4,29 @@ Semi-regular hackspace chores whose points **ramp up the longer they're left und
 It's Spring Boot 3.5 + JPA, with OAuth2/OIDC login, a bearer-token API, proper permissions,
 and optionally Keycloak UMA if you're feeling silly.
 
-- **Points:** `base × (time since last done ÷ interval)`. That's 0 right after a claim and `base` when exactly due.
-  It keeps growing while overdue, up to `cap × base` (3× by default, set per task). Whoever claims it takes the pot,
-  and the timer resets. Claims run under a row lock, so two people can't both take the same pot.
+- **Points:** each task has a **curve**. The points are `base × min(m(t), cap)`, where `s = time since last done ÷ interval`:
+  - `LOGISTIC` (default for new tasks): an S-curve. It's near 0 after a claim, exactly `base` when due, and levels off at `cap × base`.
+  - `LINEAR` (tasks created before curves existed): `m = s`.
+  - `EXPONENTIAL`: jumps to `start × base` when dead time ends, then doubles every interval.
+  - `STEP`: `m = floor(s)`, one step per interval.
+
+  Whoever claims it takes the pot, and the timer resets. Claims run under a row lock, so two people can't both
+  take the same pot. A server-rendered SVG on the task page and form shows the curve; `GET /fragments/curve`
+  takes the form's fields and returns just the SVG, for live previews.
+- **Dead time:** after a claim there are no points and no claims for a while (default about 12% of the interval;
+  at least one minute is always enforced against double presses). The task page shows a disabled button with an
+  "available in …" countdown. A claim inside dead time gets `409` on the API and a friendly message in the UI.
+- **Celebration page:** a claim redirects to `/t/<slug>/done/<id>`. It shows the points, your total for the
+  calendar quarter, your rank and how it changed, and when the task is next claimable. Each member picks a style
+  (confetti, calm, stats nerd) on `/me/settings`. The confetti is CSS-only and is hidden when you prefer reduced
+  motion. To add a style, write one `CelebrationStyle` `@Component` plus `templates/celebrate/<id>.html`.
+- **Joint claims:** the claimer can tick co-claimers. The pot is split equally and the claimer gets the remainder.
+  Every participant gets their own completion row, so the leaderboards just work. Co-claimers must have made a
+  claim of their own before. This is a stand-in for permission, since there's no token for them.
+- **Extra data:** a task can ask for fields at claim time, one per line on the form:
+  `Use by: date required due`, `Brand: choice(Tesco|Lidl)`, `Litres: number`, `Notes: text`.
+  The values are shown on the task page, in its history and on the celebration page. A `due` date sets the next
+  due time, so milk ramps up towards its use-by date.
 - **Per-task URLs:** each task has a permanent URL, `/t/<slug>`, which works on a QR code stuck on the bin.
   Renaming a task never changes its URL.
 - **Front page:** tasks sorted by current points, leaderboards (this season / all time) and recent activity.
@@ -134,7 +154,7 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `HACKSPACE_AUTHZ_MODE` | `roles` | `roles` or `uma` |
 | `HACKSPACE_PUBLIC_READ` | `true` | Anonymous can view lists/task pages |
 | `HACKSPACE_REQUIRED_AUDIENCE` | `hackspace-points` | Empty disables the audience check |
-| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | e.g. `jdbc:postgresql://db/points` (tested with Postgres 17) |
+| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | e.g. `jdbc:postgresql://db/points` (migrations verified on PostgreSQL 17) |
 | `BIND_ADDRESS` / `PORT` | `127.0.0.1` / `8080` | Put it behind a TLS reverse proxy for real use |
 | `SESSION_TIMEOUT` | `8h` | HTTP session idle timeout (sessions are stored in the database) |
 | `HACKSPACE_TOKEN_REFRESH_SKEW` | `60s` | UMA mode: refresh the login access token this long before it expires |
@@ -146,7 +166,7 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `HACKSPACE_EVENTS_WEBHOOKS_<n>_URL` / `_FORMAT` / `_EVENTS` | – / `generic` | Webhooks; format `generic`, `discord` or `slack`; events = comma-separated types (empty = all) |
 | `HACKSPACE_PUBLIC_BASE_URL` | – | Absolute base for QR codes and calendar links, e.g. `https://points.example.org`. Empty = from the request (X-Forwarded-* honoured) |
 | `HACKSPACE_SEASON` | `QUARTER` | Leaderboard season: `QUARTER` (2026-Q4), `MONTH` (2026-11) or `YEAR` (2026) |
-| `HACKSPACE_TIMEZONE` | `Europe/London` | Seasons roll over at local midnight here; kiosk shows local time |
+| `HACKSPACE_TIMEZONE` | `Europe/London` | Seasons roll over at local midnight here; also wall-clock times ("claimable at 14:05"), kiosk clock and date fields |
 
 The schema is managed by Flyway (`src/main/resources/db/migration`, plus vendor-specific scripts in `db/vendor/{h2,postgresql}`).
 
@@ -276,8 +296,8 @@ OpenAPI spec: `/api/v1/openapi.json`, interactive docs: `/api/docs`. Within v1 f
 | | Permission |
 |---|---|
 | `GET /api/v1/tasks`, `GET /api/v1/tasks/{slug}`, `GET /api/v1/leaderboard?days=30` or `?season=2026-Q4` (or `current`) | public (if public-read) |
-| `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}` | manage |
+| `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}`, optional `curve`, `deadTimeSeconds`, `steepness`, `startMultiplier`, `extraFields` (on `PUT`, left-out optional fields stay unchanged) | manage |
 | `PUT /api/v1/tasks/{slug}` | manage |
 | `DELETE /api/v1/tasks/{slug}` | delete |
-| `POST /api/v1/tasks/{slug}/claim` | claim |
+| `POST /api/v1/tasks/{slug}/claim`, optional body `{"coClaimers":["bob"],"data":{"use-by":"2026-12-12"}}`; `409` during dead time | claim |
 | `GET /api/v1/me[?task=slug]` | any authenticated |

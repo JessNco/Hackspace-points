@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(|Nice one! ${c.task.name}|, false)}"></head>
+<body>
+<header th:replace="~{fragments :: header}"></header>
+<main class="celebrate" th:classappend="|celebrate-style-${style.id()}|">
+    <!-- celebration (stream A): the member's chosen CelebrationStyle renders the body -->
+    <th:block th:replace="~{${style.template()} :: celebration}"></th:block>
+    <p class="center celebrate-links">
+        <a th:href="@{/t/{s}(s=${c.task.slug})}">Back to the task</a> ·
+        <a th:href="@{/}">All tasks</a> ·
+        <a th:href="@{/me/settings}">Change how claims are celebrated</a>
+    </p>
+</main>
+</body>
+</html>

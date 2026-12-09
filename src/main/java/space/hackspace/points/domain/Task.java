@@ -3,8 +3,14 @@ package space.hackspace.points.domain;
 import java.time.Duration;
 import java.time.Instant;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -14,6 +20,9 @@ import jakarta.persistence.Version;
 @Entity
 @Table(name = "task")
 public class Task {
+
+    /** Server-side floor on dead time, whatever the task says: guards against double presses. */
+    public static final Duration MIN_DEAD_TIME = Duration.ofMinutes(1);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -50,6 +59,30 @@ public class Task {
     @Column(nullable = false)
     private boolean archived;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private Curve curve = Curve.LINEAR;
+
+    /** No points and no claims for this long after a claim (at least {@link #MIN_DEAD_TIME} is always enforced). */
+    @Column(nullable = false)
+    private long deadTimeSeconds;
+
+    /** Logistic steepness k. */
+    @Column(nullable = false)
+    private double steepness = Points.DEFAULT_STEEPNESS;
+
+    /** Exponential: multiplier right when dead time ends. */
+    @Column(nullable = false)
+    private double startMultiplier = Points.DEFAULT_START_MULTIPLIER;
+
+    /** Optional data asked for at claim time. */
+    @Convert(converter = ExtraFieldsConverter.class)
+    @Column(nullable = false, length = 4000)
+    private List<ExtraField> extraFields = new ArrayList<>();
+
+    /** Next due time set by a "drives due" date field at the last claim; replaces lastDoneAt + interval. */
+    private Instant dueOverrideAt;
+
     /** Keycloak UMA resource id, when running in UMA mode. */
     @Column(length = 64)
     private String umaResourceId;
@@ -77,29 +110,75 @@ public class Task {
         this.cap = cap;
     }
 
-    public int currentPoints(Instant now) {
-        return Points.current(basePoints, Duration.ofSeconds(intervalSeconds), lastDoneAt, now, cap);
+    /** Curve shape and dead time. The constructor leaves a task LINEAR with no dead time. */
+    public void configureRamp(Curve curve, Duration deadTime, double steepness, double startMultiplier) {
+        this.curve = curve;
+        this.deadTimeSeconds = Math.max(0, deadTime.toSeconds());
+        this.steepness = steepness;
+        this.startMultiplier = startMultiplier;
     }
 
-    public double dueRatio(Instant now) {
-        return Points.ratio(Duration.ofSeconds(intervalSeconds), lastDoneAt, now);
+    public Points.Ramp ramp() {
+        return new Points.Ramp(curve, effectiveInterval(), getDeadTime(), cap, steepness, startMultiplier);
     }
 
-    public int maxPoints() {
-        return (int) Math.round(basePoints * cap);
+    /**
+     * The interval for the current cycle: normally the configured one; when a date field set the next due time
+     * (milk use-by), the time from the last claim to that date, so the curve reaches base points on that day.
+     * Never shorter than the dead-time gate, so an early date can't be used to farm points.
+     */
+    public Duration effectiveInterval() {
+        if (dueOverrideAt == null) {
+            return getInterval();
+        }
+        Duration d = Duration.between(lastDoneAt, dueOverrideAt);
+        Duration floor = gate();
+        return d.compareTo(floor) < 0 ? floor : d;
     }
 
-    // Placeholder for the A/C contract (end of dead time); stream A's real dead-time version replaces these.
+    /** Dead time as enforced: the configured one, at least {@link #MIN_DEAD_TIME}. */
+    private Duration gate() {
+        return getDeadTime().compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : getDeadTime();
+    }
+
+    /** End of dead time: the earliest instant the task can be claimed again. */
     public Instant claimableAt() {
-        return lastDoneAt.plus(Duration.ofMinutes(1));
+        return lastDoneAt.plus(gate());
     }
 
     public boolean isClaimable(Instant now) {
         return !now.isBefore(claimableAt());
     }
 
+    /** When the task is due (worth exactly its base points on the standard curves). */
+    public Instant dueAt() {
+        return lastDoneAt.plus(effectiveInterval());
+    }
+
+    public int currentPoints(Instant now) {
+        return isClaimable(now) ? ramp().points(basePoints, Duration.between(lastDoneAt, now)) : 0;
+    }
+
+    public double dueRatio(Instant now) {
+        return Points.ratio(effectiveInterval(), lastDoneAt, now);
+    }
+
+    public int maxPoints() {
+        return (int) Math.round(basePoints * cap);
+    }
+
     public void markDone(Instant now) {
+        markDone(now, null);
+    }
+
+    /** Reset the timer; {@code nextDue} (from a "drives due" date field) overrides the next due time if given. */
+    public void markDone(Instant now, Instant nextDue) {
         this.lastDoneAt = now;
+        this.dueOverrideAt = nextDue;
+    }
+
+    public void setExtraFields(List<ExtraField> fields) {
+        this.extraFields = new ArrayList<>(ExtraField.validate(fields));
     }
 
     public void archive() {
@@ -117,6 +196,12 @@ public class Task {
     public Instant getCreatedAt() { return createdAt; }
     public String getCreatedBy() { return createdBy; }
     public boolean isArchived() { return archived; }
+    public Curve getCurve() { return curve; }
+    public Duration getDeadTime() { return Duration.ofSeconds(deadTimeSeconds); }
+    public double getSteepness() { return steepness; }
+    public double getStartMultiplier() { return startMultiplier; }
+    public List<ExtraField> getExtraFields() { return List.copyOf(extraFields); }
+    public Instant getDueOverrideAt() { return dueOverrideAt; }
     public String getUmaResourceId() { return umaResourceId; }
     public void setUmaResourceId(String umaResourceId) { this.umaResourceId = umaResourceId; }
 }

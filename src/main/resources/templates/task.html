@@ -14,16 +14,56 @@
         <div class="mut">points up for grabs right now</div>
         <div class="barwrap"><div class="bar" th:classappend="${task.overdue} ? 'over'"><i th:style="|width:${task.barPercent}%|"></i></div></div>
         <div class="mut" th:text="|${task.every} · ${task.status} · max ${task.maxPoints} pts|">every week</div>
-        <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${history[0].userName}">alice</b>
-            <span th:text="${T(space.hackspace.points.web.TaskView).ago(history[0].doneAt, now)}">2 days ago</span></p>
+        <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${rows[0].userName}">alice</b>
+            <span th:text="${T(space.hackspace.points.web.TaskView).ago(rows[0].doneAt, now)}">2 days ago</span></p>
         <p th:if="${#lists.isEmpty(history)}" th:text="|Added ${createdAgo}, never done|">never done</p>
+        <p class="extra-data" th:if="${!#lists.isEmpty(rows) and !#lists.isEmpty(rows[0].extra)}">
+            <span th:each="line : ${rows[0].extra}" th:text="${line}">Use by: 12 Dec</span></p>
         </div>
 
-        <form th:if="${canClaim}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}" hx-disabled-elt="find button">
-            <button th:text="|I did it! (+${task.points})|">I did it!</button>
-        </form>
-        <p th:if="${user == null}"><a class="btn" th:href="@{/t/{s}/login(s=${task.slug})}" hx-boost="false">Log in to claim</a></p>
-        <p th:if="${user != null and !canClaim}" class="mut">You don't have permission to claim this task.</p>
+        <!-- claim block (stream A) -->
+        <div class="claim-block">
+            <div class="claim-msg" th:if="${claimMessage}" th:text="${claimMessage}" role="alert">Too soon</div>
+            <form th:if="${canClaim and task.claimable}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}"
+                  class="claim-form" hx-disabled-elt="find button">
+                <div class="claim-fields" th:if="${!#lists.isEmpty(extraFields)}">
+                    <label th:each="f : ${extraFields}">
+                        <span th:text="${f.label} + (${f.required} ? '' : ' (optional)')">Use by</span><br>
+                        <input th:if="${f.type.name() == 'DATE'}" type="date" th:name="|data.${f.key}|" th:required="${f.required}" th:min="${f.drivesDue ? tomorrow : null}">
+                        <input th:if="${f.type.name() == 'NUMBER'}" type="number" step="any" th:name="|data.${f.key}|" th:required="${f.required}">
+                        <input th:if="${f.type.name() == 'TEXT'}" type="text" maxlength="200" th:name="|data.${f.key}|" th:required="${f.required}">
+                        <select th:if="${f.type.name() == 'CHOICE'}" th:name="|data.${f.key}|" th:required="${f.required}">
+                            <option value="" th:text="${f.required} ? 'Choose…' : '—'">—</option>
+                            <option th:each="o : ${f.choices}" th:value="${o}" th:text="${o}">a</option>
+                        </select>
+                        <small class="mut" th:if="${f.drivesDue}">sets when this is next due</small>
+                    </label>
+                </div>
+                <details class="claim-with" th:if="${!#lists.isEmpty(coClaimerOptions)}">
+                    <summary>Did it with someone? (points are shared)</summary>
+                    <div class="claim-with-list">
+                        <label th:each="m : ${coClaimerOptions}">
+                            <input type="checkbox" name="coClaimers" th:value="${m.sub}">
+                            <span th:text="${m.displayName}">bob</span>
+                        </label>
+                    </div>
+                </details>
+                <button th:text="|I did it! (+${task.points})|">I did it!</button>
+            </form>
+            <th:block th:if="${canClaim and !task.claimable}">
+                <button type="button" disabled class="claim-wait">I did it!</button>
+                <p class="mut claim-countdown">Not claimable yet. Available in
+                    <time th:datetime="${task.claimableAt}" th:text="${task.claimableIn}">5 minutes</time>
+                    (at <span th:text="${task.claimableAtText}">14:05</span>).</p>
+            </th:block>
+            <p th:if="${user == null}"><a class="btn" th:href="@{/t/{s}/login(s=${task.slug})}" hx-boost="false">Log in to claim</a></p>
+            <p th:if="${user != null and !canClaim}" class="mut">You don't have permission to claim this task.</p>
+        </div>
+
+        <details class="curve-details" open>
+            <summary th:text="|${task.curve} · dead time ${task.deadTime}|">Logistic · dead time 1 day</summary>
+            <figure th:replace="~{curve :: svg(${curve})}"></figure>
+        </details>
 
         <p class="mut">Permanent link (print it / QR it):
             <a th:href="@{/t/{s}(s=${task.slug})}" th:text="@{/t/{s}(s=${task.slug})}">/t/bins</a>
@@ -32,12 +72,16 @@
 
     <div class="card"><h3>History</h3>
         <table>
-            <tr th:each="c : ${history}">
-                <td th:text="${c.userName}">alice</td>
-                <td class="mut" th:text="${T(space.hackspace.points.web.TaskView).ago(c.doneAt, now)}">2 days ago</td>
-                <td class="r" th:text="|+${c.points}|">+10</td>
+            <tr th:each="r : ${rows}">
+                <td><span th:text="${r.userName}">alice</span>
+                    <span class="mut" th:if="${!#lists.isEmpty(r.with)}" th:text="|with ${#strings.listJoin(r.with, ', ')}|">with bob</span>
+                    <div class="extra-data" th:if="${!#lists.isEmpty(r.extra)}">
+                        <span th:each="line : ${r.extra}" th:text="${line}">Use by: 12 Dec</span>
+                    </div></td>
+                <td class="mut" th:text="${T(space.hackspace.points.web.TaskView).ago(r.doneAt, now)}">2 days ago</td>
+                <td class="r" th:text="|+${r.points}|">+10</td>
             </tr>
-            <tr th:if="${#lists.isEmpty(history)}"><td class="mut">Never done yet</td></tr>
+            <tr th:if="${#lists.isEmpty(rows)}"><td class="mut">Never done yet</td></tr>
         </table>
     </div>
 

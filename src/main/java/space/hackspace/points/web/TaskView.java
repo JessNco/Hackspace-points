@@ -2,27 +2,69 @@ package space.hackspace.points.web;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 import space.hackspace.points.domain.Task;
 
 /** Precomputed display values for a task at a given instant. */
 public record TaskView(String slug, String name, String description, String every, int basePoints, double cap,
-                       int maxPoints, int points, int barPercent, boolean overdue, String status) {
+                       int maxPoints, int points, int barPercent, boolean overdue, String status,
+                       boolean claimable, String claimableIn, String claimableAtText, Instant claimableAt,
+                       String curve, String deadTime) {
 
     public static TaskView of(Task t, Instant now) {
+        return of(t, now, ZoneId.systemDefault());
+    }
+
+    public static TaskView of(Task t, Instant now, ZoneId zone) {
         double ratio = t.dueRatio(now);
-        Duration dueIn = Duration.between(now, t.getLastDoneAt().plus(t.getInterval()));
+        Duration dueIn = Duration.between(now, t.dueAt());
+        boolean claimable = t.isClaimable(now);
+        Duration restLeft = Duration.between(now, t.claimableAt());
         String status;
-        if (ratio >= t.getCap()) {
+        if (!claimable) {
+            status = "resting, claimable in " + humanUp(restLeft);
+        } else if (t.currentPoints(now) >= t.maxPoints()) {
             status = "maxed out 🔥 (overdue by " + human(dueIn) + ")";
         } else if (dueIn.isNegative()) {
             status = "overdue by " + human(dueIn);
         } else {
             status = "due in " + human(dueIn);
         }
+        int points = t.currentPoints(now);
+        int bar = t.maxPoints() == 0 ? 0 : (int) Math.round(Math.min((double) points / t.maxPoints(), 1.0) * 100);
         return new TaskView(t.getSlug(), t.getName(), t.getDescription(), every(t.getInterval()),
-                t.getBasePoints(), t.getCap(), t.maxPoints(), t.currentPoints(now),
-                (int) Math.round(Math.min(ratio / t.getCap(), 1.0) * 100), ratio >= 1, status);
+                t.getBasePoints(), t.getCap(), t.maxPoints(), points, bar, ratio >= 1, status,
+                claimable, claimable ? "" : humanUp(restLeft), clockTime(t.claimableAt(), now, zone),
+                t.claimableAt(), t.getCurve().getLabel(),
+                t.getDeadTime().isZero() ? "none" : human(t.getDeadTime()));
+    }
+
+    /** Like {@link #human}, but short waits are counted in seconds rather than "moments". */
+    public static String humanUp(Duration d) {
+        if (!d.isNegative() && d.toSeconds() < 60) {
+            long s = Math.max(1, d.toSeconds());
+            return s + " second" + (s == 1 ? "" : "s");
+        }
+        return human(d);
+    }
+
+    /** "14:05" today, "Tue 14:05" within a week, otherwise "12 Dec 14:05". */
+    public static String clockTime(Instant at, Instant now, ZoneId zone) {
+        ZonedDateTime z = at.atZone(zone);
+        ZonedDateTime n = now.atZone(zone);
+        String pattern;
+        if (z.toLocalDate().equals(n.toLocalDate())) {
+            pattern = "HH:mm";
+        } else if (Math.abs(Duration.between(now, at).toDays()) < 6) {
+            pattern = "EEE HH:mm";
+        } else {
+            pattern = "d MMM HH:mm";
+        }
+        return DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).format(z);
     }
 
     public static String human(Duration d) {
