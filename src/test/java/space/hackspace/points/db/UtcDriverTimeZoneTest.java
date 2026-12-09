@@ -28,7 +28,11 @@ class UtcDriverTimeZoneTest {
     void anExplicitSettingWins() {
         assertThat(apply("jdbc:mysql://db/points?connectiontimezone=SERVER", new Properties())).isEmpty();
         assertThat(apply("jdbc:mysql://db/points?serverTimezone=UTC", new Properties())).isEmpty();
-        assertThat(apply("jdbc:mariadb://db/points?a=b&connectionTimeZone=LOCAL", new Properties())).isEmpty();
+        assertThat(apply("jdbc:mariadb://db/points?a=b&connectionTimeZone=LOCAL", new Properties()))
+                .containsExactlyInAnyOrderEntriesOf(Map.of("preserveInstants", "true"));
+        // connectionTimeZone=UTC alone does nothing on MariaDB: preserveInstants is still added
+        assertThat(apply("jdbc:mariadb://db/points?connectionTimeZone=UTC", new Properties()))
+                .containsExactlyInAnyOrderEntriesOf(Map.of("preserveInstants", "true"));
         assertThat(apply("jdbc:mariadb://db/points?preserveInstants=false", new Properties()))
                 .containsExactlyInAnyOrderEntriesOf(Map.of("connectionTimeZone", "UTC"));
         Properties p = new Properties();

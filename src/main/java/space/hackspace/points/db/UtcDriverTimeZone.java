@@ -18,8 +18,8 @@ import com.zaxxer.hikari.HikariDataSource;
  * {@code OffsetDateTime}) goes through the driver's session time zone, which defaults to the JVM's. In a non-UTC
  * JVM the two disagree, and e.g. the scanner's {@code last_done_at = ?} check never matches. So unless the URL
  * (or {@code spring.datasource.hikari.data-source-properties}) sets {@code connectionTimeZone} itself, this adds
- * {@code connectionTimeZone=UTC}, plus {@code preserveInstants=true} for MariaDB Connector/J (where it defaults to
- * false and the connection time zone is otherwise ignored; MySQL Connector/J defaults to true).
+ * {@code connectionTimeZone=UTC}. For MariaDB Connector/J it also adds {@code preserveInstants=true} unless that is
+ * set (it defaults to false there, and then the connection time zone is ignored; MySQL Connector/J defaults to true).
  * No effect on other databases.
  */
 @Component
@@ -36,8 +36,8 @@ public class UtcDriverTimeZone implements BeanPostProcessor {
     }
 
     /**
-     * Adds the UTC settings for a MySQL / MariaDB URL unless the URL or the properties set the connection time zone
-     * already (then only warns if it isn't UTC).
+     * Adds the UTC settings for a MySQL / MariaDB URL: {@code connectionTimeZone=UTC} unless the URL or the properties
+     * set it already (then only warns if it isn't UTC), and for MariaDB {@code preserveInstants=true} unless set.
      */
     static void apply(String url, Properties props) {
         boolean mysql = url != null && url.startsWith("jdbc:mysql:");
@@ -53,12 +53,12 @@ public class UtcDriverTimeZone implements BeanPostProcessor {
         if (explicit == null && mysql) { // Connector/J's older alias
             explicit = props.getProperty("serverTimezone", urlParameter(url, "serverTimezone"));
         }
+        // MariaDB ignores the connection time zone (UTC or not) unless preserveInstants is on
+        if (mariadb && props.getProperty("preserveInstants") == null && urlParameter(url, "preserveInstants") == null) {
+            props.setProperty("preserveInstants", "true");
+        }
         if (explicit == null) {
             props.setProperty(key, "UTC");
-            if (mariadb && props.getProperty("preserveInstants") == null
-                    && urlParameter(url, "preserveInstants") == null) {
-                props.setProperty("preserveInstants", "true");
-            }
         } else if (!explicit.equalsIgnoreCase("UTC") && !explicit.equalsIgnoreCase("Z")
                 && !explicit.equals("+00:00")) {
             log.warn("JDBC {}={} (not UTC): timestamps are stored as UTC, so time-based events may misbehave", key,

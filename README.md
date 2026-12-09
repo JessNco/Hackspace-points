@@ -193,15 +193,16 @@ grant all on points.* to 'points'@'%';
 MySQL and MariaDB notes:
 
 - **Time zones.** Timestamps are `datetime(6)` columns holding UTC (Postgres and H2 use `timestamp with time zone`).
-  The app tells the driver to work in UTC (`connectionTimeZone=UTC`, plus `preserveInstants=true` for MariaDB
-  Connector/J where it defaults to false; see `db/UtcDriverTimeZone`) unless the URL sets `connectionTimeZone` itself,
-  so no URL parameters are needed and the server's and JVM's time zones don't matter. Don't set a non-UTC zone.
+  The app tells the driver to work in UTC: `connectionTimeZone=UTC` unless the URL sets it, and for MariaDB
+  Connector/J also `preserveInstants=true` unless the URL sets it (it defaults to false there, and then the connection
+  time zone is ignored). See `db/UtcDriverTimeZone`. No URL parameters are needed, and the server's and JVM's time
+  zones don't matter. Don't set a non-UTC `connectionTimeZone` or `preserveInstants=false`.
 - **Text** is `utf8mb4` with the binary collation `utf8mb4_bin` (set per table by the migrations, whatever the database
   default), so emoji work and slugs and IdP subjects compare case-sensitively, as on PostgreSQL. One difference stays:
   `utf8mb4_bin` ignores trailing spaces when comparing.
-- **MySQL 8 authentication.** The default `caching_sha2_password` needs TLS or the server's RSA key for the first
-  login of a user; if the connection fails with "Public Key Retrieval is not allowed", use TLS or add
-  `?allowPublicKeyRetrieval=true` (only on a trusted network).
+- **MySQL 8 authentication.** No URL parameters were needed in testing (the `mysql:8.4` image enables TLS, which
+  Connector/J uses by default). Untested: a server without TLS may refuse with "Public Key Retrieval is not allowed";
+  then enable TLS, or add `allowPublicKeyRetrieval=true` on a trusted network only.
 - **Use the matching driver**: `jdbc:mariadb:` for MariaDB, `jdbc:mysql:` for MySQL. (Both use the same migrations.)
 - Flyway 11.7 (from Spring Boot 3.5) logs "Flyway upgrade recommended: MySQL 8.4 is newer than this version"
   (MariaDB: 11.4). The migrations are plain DDL and were run on both versions; the warning is harmless.

@@ -467,7 +467,8 @@ Verdict: feasible, no feature lost. The app now runs on H2, PostgreSQL, MySQL 8.
   metrics queries) runs only when `SPRING_DATASOURCE_URL` is a MySQL/MariaDB URL; then the whole suite runs there.
 
 Verified (MySQL 8.4.13, MariaDB 11.4.14, rootless podman): `mvn test` 170 tests (3 DB-gated ones skipped) green on H2.
-The whole suite against an empty MySQL and MariaDB database: 170/170 each. With `-Duser.timezone=Asia/Kolkata`, 168/170
+The whole suite against an empty MySQL database: 170/170. On MariaDB the first run gave 169/170 (a QR decode flake,
+see below) and the rerun 170/170. With `-Duser.timezone=Asia/Kolkata`, 168/170
 on both; the two failures are the `ClaimMechanicsTest` zone issue below, which fails on H2 the same way. The app started
 with `validate` on fresh H2, PostgreSQL 17, MySQL and MariaDB. The H2 and Postgres schemas and checksums are unchanged.
 e2e with the JVM in Asia/Kolkata: `seed.sh` + `scenario.mjs` gave 62/62 on MySQL and 62/62 on MariaDB. No scanner or
@@ -477,8 +478,11 @@ UTC), and `/metrics` served the task metrics. Two instances on one MySQL databas
 once across both.
 
 Open items:
-- `FeaturePagesIntegrationTest` QR checks are flaky on every database: ZXing fails to find about 0.3% of the random
-  slugs' QR codes (8/2000 measured with QrSvg + QrDecode alone). Seen once each on MariaDB runs; use fixed slugs.
+- `FeaturePagesIntegrationTest` QR checks are flaky on any database. The test decoder (ZXing without PURE_BARCODE)
+  misses some QR codes depending on the random slug. Measured with QrSvg + QrDecode alone, no database: 47/3000 for
+  the kiosk's `http://localhost/t/ko-xxxxxxxx`, 25/3000 for the proxied URL and 6/3000 for `.../empty-the-bins-xxxxxxxx`.
+  The slug that failed on MariaDB fails the same way without a database. Fix: fixed slugs in the test, or a different
+  QR mask/decoder hint.
 - Two `ClaimMechanicsTest` tests use `ZoneId.systemDefault()` where the app uses `HACKSPACE_TIMEZONE`, so they fail
   when the JVM isn't in Europe/London (on any database). Use the configured zone in the test.
 - Flyway 11.7 warns that MySQL 8.4 / MariaDB 11.4 are newer than it has tested; goes away with a newer Flyway (Boot 4).
