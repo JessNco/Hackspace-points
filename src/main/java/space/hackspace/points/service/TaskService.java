@@ -35,7 +35,7 @@ import space.hackspace.points.security.TaskResourceRegistry;
 @Service
 public class TaskService {
 
-    public record ClaimResult(Task task, int points, String who) {
+    public record ClaimResult(Task task, int points, String who, Completion completion) {
     }
 
     private final TaskRepository tasks;
@@ -169,9 +169,27 @@ public class TaskService {
             throw new NotClaimableException(t.getSlug(), t.claimableAt());
         }
         int points = t.currentPoints(now);
-        completions.save(new Completion(t, who.sub(), who.displayName(), points, now));
+        Completion c = completions.save(new Completion(t, who.sub(), who.displayName(), points, now));
         t.markDone(now);
-        return new ClaimResult(t, points, who.displayName());
+        return new ClaimResult(t, points, who.displayName(), c);
+    }
+
+    /** All completions recorded by the same button press (just this one for a solo claim). */
+    @Transactional(readOnly = true)
+    public List<Completion> claimGroup(Completion c) {
+        return List.of(c);
+    }
+
+    /** When the task was last done before this claim (or created, if never). */
+    @Transactional(readOnly = true)
+    public Instant previousDoneAt(Task task, Completion c, List<Completion> group) {
+        Completion prev = completions.findFirstByTaskAndDoneAtBeforeOrderByDoneAtDesc(task, c.getDoneAt());
+        return prev == null ? task.getCreatedAt() : prev.getDoneAt();
+    }
+
+    /** Extra data recorded with a claim, as display lines ("Use by: 12 Dec"). */
+    public List<String> extraDataLines(Task task, Completion c) {
+        return List.of();
     }
 
     private static void checkInterval(TaskForm form) {

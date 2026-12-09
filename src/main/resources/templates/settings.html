@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Settings', false)}"></head>
+<body>
+<header th:replace="~{fragments :: header}"></header>
+<main>
+    <div th:replace="~{fragments :: flash}"></div>
+    <div class="card">
+        <h2>Your settings</h2>
+        <p class="mut" th:if="${memberSince}" th:text="|Member since ${memberSince}.|">Member since 1 Dec 2026.</p>
+        <form method="post" th:action="@{/me/settings}" class="stack">
+            <fieldset class="styles">
+                <legend>How should a claim be celebrated?</legend>
+                <label th:each="s : ${styles}" class="style-option">
+                    <input type="radio" name="celebration" th:value="${s.id()}" th:checked="${s.id() == current}">
+                    <b th:text="${s.label()}">Confetti</b>
+                    <span class="mut" th:text="${s.description()}">desc</span>
+                </label>
+            </fieldset>
+            <div><button>Save</button></div>
+        </form>
+    </div>
+</main>
+</body>
+</html>

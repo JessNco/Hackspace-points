@@ -223,4 +223,71 @@ class ClaimMechanicsTest {
         mvc.perform(get("/api/v1/tasks")).andExpect(status().isOk()); // anonymous: nobody to record
         assertThat(members.findById("anonymousUser")).isEmpty();
     }
+
+    // ---------------------------------------------------------------- A3: celebration
+
+    @Test
+    void claimRedirectsToAReloadableCelebrationPage() throws Exception {
+        Task t = task("Celebrate", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(1));
+        String url = mvc.perform(post("/t/" + t.getSlug() + "/done").with(browser("fay", Perm.CLAIM)).with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andReturn().getResponse().getRedirectedUrl();
+        long id = completions.findAll().stream().filter(c -> c.getTask().getId().equals(t.getId()))
+                .findFirst().orElseThrow().getId();
+        assertThat(url).isEqualTo("/t/" + t.getSlug() + "/done/" + id);
+        for (int i = 0; i < 2; i++) { // reload works: everything comes from the DB
+            mvc.perform(get(url).with(browser("fay", Perm.CLAIM)))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("+10")))
+                    .andExpect(content().string(containsString("Nice one fay!")))
+                    .andExpect(content().string(containsString("class=\"confetti\"")))
+                    .andExpect(content().string(org.hamcrest.Matchers.matchesPattern("(?s).*Q\\d \\d{4} total.*")))
+                    .andExpect(content().string(containsString("Rank")))
+                    .andExpect(content().string(containsString("in 1 minute")));
+        }
+        // wrong task in the URL: 404
+        Task other = task("Other", Curve.LINEAR, Duration.ZERO);
+        mvc.perform(get("/t/" + other.getSlug() + "/done/" + id).with(browser("fay", Perm.CLAIM)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void rankAndRankChangeOnTheCelebrationPage() throws Exception {
+        clock.advance(Duration.ofDays(400)); // a fresh quarter nobody has points in yet
+        Task a = task("Rank a", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(2));
+        mvc.perform(post("/t/" + a.getSlug() + "/done").with(browser("gus", Perm.CLAIM)).with(csrf())); // gus 20
+        Task b = task("Rank b", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(1));
+        mvc.perform(post("/t/" + b.getSlug() + "/done").with(browser("hal", Perm.CLAIM)).with(csrf())); // hal 10
+        clock.advance(Duration.ofDays(3));
+        String url = mvc.perform(post("/t/" + a.getSlug() + "/done").with(browser("hal", Perm.CLAIM)).with(csrf()))
+                .andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(get(url + "?style=stats").with(browser("hal", Perm.CLAIM)))
+                .andExpect(content().string(containsString("#1 of 2")))
+                .andExpect(content().string(containsString("Up 1 place (was #2)")))
+                .andExpect(content().string(containsString("Left undone for")));
+    }
+
+    @Test
+    void celebrationStyleIsAPerMemberSetting() throws Exception {
+        Task t = task("Styled", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(1));
+        mvc.perform(get("/me/settings").with(browser("ivy", Perm.CLAIM)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Confetti")))
+                .andExpect(content().string(containsString("Calm")))
+                .andExpect(content().string(containsString("Stats nerd")));
+        mvc.perform(post("/me/settings").with(browser("ivy", Perm.CLAIM)).with(csrf()).param("celebration", "calm"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(members.findById("ivy-sub").orElseThrow().preference("celebration")).isEqualTo("calm");
+        mvc.perform(post("/me/settings").with(browser("ivy", Perm.CLAIM)).with(csrf()).param("celebration", "nope"))
+                .andExpect(status().isBadRequest());
+        String url = mvc.perform(post("/t/" + t.getSlug() + "/done").with(browser("ivy", Perm.CLAIM)).with(csrf()))
+                .andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(get(url).with(browser("ivy", Perm.CLAIM)))
+                .andExpect(content().string(containsString("Thank you, ivy.")))
+                .andExpect(content().string(not(containsString("class=\"confetti\""))));
+    }
 }

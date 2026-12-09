@@ -11,6 +11,11 @@ public interface CompletionRepository extends JpaRepository<Completion, Long> {
 
     List<Completion> findByTaskOrderByDoneAtDesc(Task task, Pageable page);
 
+    long countByUserSubAndDoneAtGreaterThanEqual(String userSub, Instant since);
+
+    /** The latest completion of a task strictly before an instant. */
+    Completion findFirstByTaskAndDoneAtBeforeOrderByDoneAtDesc(Task task, Instant before);
+
     @Query("select c from Completion c join fetch c.task t where t.archived = false order by c.doneAt desc")
     List<Completion> recent(Pageable page);
 
@@ -19,4 +24,10 @@ public interface CompletionRepository extends JpaRepository<Completion, Long> {
             from Completion c where c.doneAt >= :since
             group by c.userSub order by sum(c.points) desc, count(c) desc""")
     List<LeaderboardEntry> leaderboard(Instant since, Pageable page);
+
+    /** Totals per member since an instant, uncapped (for ranks). */
+    @Query("""
+            select new space.hackspace.points.domain.UserTotal(c.userSub, sum(c.points))
+            from Completion c where c.doneAt >= :since group by c.userSub""")
+    List<UserTotal> totalsSince(Instant since);
 }

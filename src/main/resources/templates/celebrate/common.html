@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Building blocks shared by the celebration styles. All take the Celebration as ${c}. -->
+
+<p th:fragment="headline" class="celebrate-who">
+    <span th:text="|Nice one ${c.who}!|">Nice one alice!</span>
+    <span th:text="|You did “${c.task.name}”.|">You did the bins.</span>
+</p>
+
+<p th:fragment="joint" th:if="${c.joint}" class="celebrate-joint">
+    Shared with <th:block th:each="p, i : ${c.others}"><b th:text="${p.name}">bob</b><span th:text="|(+${p.points})|"> (+5)</span><th:block th:unless="${i.last}">, </th:block></th:block>.
+    The pot of <b th:text="${c.potTotal}">10</b> was split.
+</p>
+
+<ul th:fragment="extra" th:if="${!#lists.isEmpty(c.extraData)}" class="celebrate-extra">
+    <li th:each="line : ${c.extraData}" th:text="${line}">Use by: 12 Dec</li>
+</ul>
+
+<dl th:fragment="stats" class="celebrate-stats">
+    <div><dt th:text="|${c.seasonName} total|">Q4 total</dt><dd th:text="${c.seasonTotal}">120</dd></div>
+    <div><dt>Rank</dt><dd><span th:text="|#${c.rank}|">#2</span>
+        <small th:text="${c.rankChange}">Up 1 place</small></dd></div>
+    <div><dt>Next claimable</dt>
+        <dd th:if="${c.claimableNow}">now</dd>
+        <dd th:unless="${c.claimableNow}"><span th:text="|in ${c.nextClaimableIn}|">in 5 minutes</span>
+            <small th:text="|at ${c.nextClaimableAt}|">at 14:05</small></dd></div>
+</dl>
+</body>
+</html>

@@ -115,7 +115,7 @@ class SecurityIntegrationTest {
         mvc.perform(post("/t/" + t.getSlug() + "/done").with(browser("alice", Perm.CLAIM)))
                 .andExpect(status().isForbidden()); // no CSRF token
         mvc.perform(post("/t/" + t.getSlug() + "/done").with(browser("alice", Perm.CLAIM)).with(csrf()))
-                .andExpect(redirectedUrl("/t/" + t.getSlug()));
+                .andExpect(redirectedUrlPattern("/t/" + t.getSlug() + "/done/*"));
 
         var done = completions.findAll().stream().filter(c -> c.getTask().getId().equals(t.getId())).toList();
         assertThat(done).hasSize(1);

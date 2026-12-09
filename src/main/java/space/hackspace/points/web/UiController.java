@@ -106,9 +106,8 @@ public class UiController {
                     + TaskView.clockTime(e.getClaimableAt(), now, zone.get()) + ").");
             return "redirect:/t/" + slug;
         }
-        flash.addFlashAttribute("flash",
-                "Nice one " + r.who() + "! +" + r.points() + (r.points() == 1 ? " point." : " points."));
-        return "redirect:/t/" + r.task().getSlug();
+        // POST-redirect-GET to the celebration page, which is rebuilt from the DB (reloadable, no session state)
+        return "redirect:/t/" + r.task().getSlug() + "/done/" + r.completion().getId();
     }
 
     @GetMapping("/new")

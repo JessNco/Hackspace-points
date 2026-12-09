@@ -19,6 +19,7 @@
     <button type="button" id="theme-toggle" class="link" title="Theme">🌓 Auto</button>
     <th:block th:if="${user}">
         <span class="mut" th:text="${user.displayName}">alice</span>
+        <a th:href="@{/me/settings}">Settings</a>
         <form th:action="@{/logout}" method="post" class="inline"><button class="link">Log out</button></form>
     </th:block>
     <a th:unless="${user}" th:href="@{/oauth2/authorization/oidc}">Log in</a>
