@@ -20,6 +20,8 @@ import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
 import org.springframework.security.oauth2.client.oidc.web.logout.OidcClientInitiatedLogoutSuccessHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -87,6 +89,15 @@ public class SecurityConfig {
                 : OAuth2TokenValidatorResult.failure(err);
     }
 
+    /**
+     * Login tokens (access + refresh) live in the HTTP session, which Spring Session stores in the database, so
+     * any instance can use and refresh them. Replaces Boot's default in-memory authorized-client service.
+     */
+    @Bean
+    OAuth2AuthorizedClientRepository authorizedClientRepository() {
+        return new HttpSessionOAuth2AuthorizedClientRepository();
+    }
+
     /** /api/**: stateless bearer-token resource server. */
     @Bean
     @Order(1)
@@ -120,6 +131,7 @@ public class SecurityConfig {
     @Order(2)
     SecurityFilterChain webChain(HttpSecurity http, HackspaceSecurityProperties props,
                                  ClientRegistrationRepository clients,
+                                 OAuth2AuthorizedClientRepository authorizedClients,
                                  OAuth2UserService<OidcUserRequest, OidcUser> oidcUserService) throws Exception {
         OidcClientInitiatedLogoutSuccessHandler logout = new OidcClientInitiatedLogoutSuccessHandler(clients);
         logout.setPostLogoutRedirectUri("{baseUrl}/");
@@ -131,7 +143,9 @@ public class SecurityConfig {
                     }
                     a.anyRequest().authenticated();
                 })
-                .oauth2Login(o -> o.userInfoEndpoint(u -> u.oidcUserService(oidcUserService)))
+                .oauth2Login(o -> o
+                        .authorizedClientRepository(authorizedClients)
+                        .userInfoEndpoint(u -> u.oidcUserService(oidcUserService)))
                 .logout(l -> l.logoutSuccessHandler(logout));
         return http.build();
     }

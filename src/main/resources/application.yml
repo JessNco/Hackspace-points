@@ -17,6 +17,14 @@ spring:
   flyway:
     baseline-on-migrate: true   # adopt pre-Flyway databases at V1
     baseline-version: 1
+    # portable scripts + vendor-specific ones (h2 / postgresql), e.g. the Spring Session tables
+    locations: classpath:db/migration,classpath:db/vendor/{vendor}
+  # Platform (stream C): HTTP sessions live in the database so any instance can serve any request.
+  session:
+    timeout: ${SESSION_TIMEOUT:8h}
+    jdbc:
+      initialize-schema: never   # Flyway creates the tables (db/vendor/*/V20__spring_session.sql)
+      cleanup-cron: "0 */5 * * * *"
   thymeleaf:
     cache: true
   security:
@@ -64,6 +72,8 @@ hackspace:
       # UMA resource type for tasks, and the static resource that guards task creation.
       task-resource-type: urn:hackspace-points:task
       collection-resource-name: hackspace-points-tasks
+      # Refresh the browser login's access token this long before it expires (tokens live in the shared session).
+      token-refresh-skew: ${HACKSPACE_TOKEN_REFRESH_SKEW:60s}
 
 springdoc:
   api-docs:

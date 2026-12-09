@@ -19,7 +19,9 @@ public record HackspaceSecurityProperties(
 
     public record Uma(
             @DefaultValue("urn:hackspace-points:task") String taskResourceType,
-            @DefaultValue("hackspace-points-tasks") String collectionResourceName) {
+            @DefaultValue("hackspace-points-tasks") String collectionResourceName,
+            /** Refresh the login access token this long before it expires (Spring's default is 60s). */
+            @DefaultValue("60s") java.time.Duration tokenRefreshSkew) {
     }
 
     public Map<Perm, List<String>> permissions() {
