@@ -101,7 +101,7 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public List<Completion> history(Task task, int limit) {
-        return completions.findByTaskOrderByDoneAtDesc(task, PageRequest.of(0, limit));
+        return completions.findByTaskOrderByDoneAtDescIdAsc(task, PageRequest.of(0, limit));
     }
 
     @Transactional(readOnly = true)

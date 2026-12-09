@@ -10,7 +10,7 @@ scheduled. **Q** = open question for the humans: make a sensible default, note i
   `git -C /opt/malvm/hackspace-points merge --ff-only hackspace-points`. This should fast-forward the unborn branch,
   but it hasn't been tested. Afterwards the old worktree at `.claude/worktrees/hackspace-points` can be removed with
   `git worktree remove`. There's no remote.
-- Stack: Spring Boot 3.5.7, Java 21, Maven, JPA (H2 file by default, Postgres driver included but untested),
+- Stack: Spring Boot 3.5.7, Java 21, Maven, JPA (H2 file by default; PostgreSQL, MySQL and MariaDB supported since, see below),
   Thymeleaf (no JS framework), Spring Security (OIDC login for the UI, JWT resource server for `/api/**`).
 - Authorization has two modes behind `TaskAuthz`: `roles` (token roles/groups/scopes → claim/manage/delete) and `uma`
   (Keycloak Authorization Services; hand-rolled client in `security/uma/KeycloakUmaClient`).
@@ -441,6 +441,52 @@ then `htmx.mjs` 38/38. Same-port mode (`PORT=MANAGEMENT_PORT=8082`) checked with
 metrics and info gave 401 anonymous, 403 for alice and 200 for carol; health was 200 for everyone.
 `MANAGEMENT_ADDRESS` now goes through `hackspace.management-address` plus `metrics/SamePortManagementAddress`
 (an `EnvironmentPostProcessor`), because Boot refuses any management address on the main port.
+
+## MySQL / MariaDB support: DONE (2026-12-09, branch `db-mysql`)
+
+Verdict: feasible, no feature lost. The app now runs on H2, PostgreSQL, MySQL 8.4 and MariaDB 11.4 (README "Databases").
+
+- **Drivers**: `mysql-connector-j`, `mariadb-java-client` and `flyway-mysql` (covers MariaDB), versions from Boot.
+- **Migrations**: only V10/V12 are portable and stay in `db/migration`. V1, V11, V13, V21 moved to `db/vendor/{h2,postgresql}`
+  (byte-identical, so checksums and the H2/Postgres schemas are unchanged: verified by diffing `pg_dump` / H2 `SCRIPT`
+  and `flyway_schema_history` before and after), with MySQL versions in `db/vendor/{mysql,mariadb}` (identical pair).
+  `MigrationLayoutTest` keeps both pairs identical and versions unique.
+- **Types**: `datetime(6)` holding UTC (what Hibernate 6.6 maps `Instant` to on MySQL; `timestamp` would stop in 2038),
+  `auto_increment`, `boolean` = `tinyint(1)`, `float(53)` = `double`, `curve` stays `varchar(16)` (Hibernate would
+  generate a native `enum`; `validate` accepts varchar). InnoDB, `utf8mb4` + `utf8mb4_bin` per table (the server
+  defaults are case-insensitive collations, which would merge slugs/subjects differing in case). Spring Session from
+  upstream `schema-mysql.sql` with `MEDIUMBLOB` attributes (login tokens live in the session).
+- **Time zones**: `db/UtcDriverTimeZone` adds `connectionTimeZone=UTC` (and `preserveInstants=true` for MariaDB
+  Connector/J, where it defaults to false and `connectionTimeZone`/`timezone` alone change nothing) to the pool unless
+  the URL sets `connectionTimeZone`. Without it, in a non-UTC JVM, `TaskAlertScanner`'s plain-JDBC `OffsetDateTime`s are
+  converted to the JVM zone while Hibernate writes UTC, the CAS `last_done_at = ?` never matches and no time-based
+  event fires (seen in tests with `-Duser.timezone=Asia/Kolkata`). No change to `TaskAlertScanner`/`TaskMetrics`.
+- **Ordering**: task history and the recent feed order by `doneAt desc, id asc`. Rows of one joint claim share
+  `doneAt`; MySQL returned them in a different order ("with kim, jon").
+- Tests: `db/ExternalDatabaseTest` (UTC storage via Hibernate and JDBC, Unicode, case sensitivity, leaderboard/season/
+  metrics queries) runs only when `SPRING_DATASOURCE_URL` is a MySQL/MariaDB URL; then the whole suite runs there.
+
+Verified (MySQL 8.4.13, MariaDB 11.4.14, rootless podman): `mvn test` 170 tests (3 DB-gated ones skipped) green on H2.
+The whole suite against an empty MySQL database: 170/170. On MariaDB the first run gave 169/170 (a QR decode flake,
+see below) and the rerun 170/170. With `-Duser.timezone=Asia/Kolkata`, 168/170
+on both; the two failures are the `ClaimMechanicsTest` zone issue below, which fails on H2 the same way. The app started
+with `validate` on fresh H2, PostgreSQL 17, MySQL and MariaDB. The H2 and Postgres schemas and checksums are unchanged.
+e2e with the JVM in Asia/Kolkata: `seed.sh` + `scenario.mjs` gave 62/62 on MySQL and 62/62 on MariaDB. No scanner or
+metrics errors in the logs. `task.claimable` was emitted, `task_alert.cycle_start` equals `task.last_done_at` (both
+UTC), and `/metrics` served the task metrics. Two instances on one MySQL database (8083/8084): the
+`two-instance.sh` login, session sharing and cross-instance claim gave 8/8, and each time-based event was emitted
+once across both.
+
+Open items:
+- `FeaturePagesIntegrationTest` QR checks are flaky on any database. The test decoder (ZXing without PURE_BARCODE)
+  misses some QR codes depending on the random slug. Measured with QrSvg + QrDecode alone, no database: 47/3000 for
+  the kiosk's `http://localhost/t/ko-xxxxxxxx`, 25/3000 for the proxied URL and 6/3000 for `.../empty-the-bins-xxxxxxxx`.
+  The slug that failed on MariaDB fails the same way without a database. Fix: fixed slugs in the test, or a different
+  QR mask/decoder hint.
+- Two `ClaimMechanicsTest` tests use `ZoneId.systemDefault()` where the app uses `HACKSPACE_TIMEZONE`, so they fail
+  when the JVM isn't in Europe/London (on any database). Use the configured zone in the test.
+- Flyway 11.7 warns that MySQL 8.4 / MariaDB 11.4 are newer than it has tested; goes away with a newer Flyway (Boot 4).
+- No CI runs the MySQL/MariaDB suite yet (needs containers).
 
 ## P2: agreed, later
 
