@@ -99,6 +99,9 @@ The UI is server-rendered Thymeleaf with plain HTML forms and works **completely
   the user is on (or the boosted link's URL), so the normal full-page login flow runs. A fragment URL is never
   stored as the post-login target.
 - htmx's history snapshots are off (`historyCacheSize: 0`), so authenticated pages never land in localStorage.
+- Pages that need a real page load are detected automatically: a boosted GET whose response isn't HTML, needs a
+  stylesheet the current page lacks, has an active meta refresh or different `<body>` attributes (e.g. a kiosk or
+  print page, an `.ics` download) becomes a normal navigation instead of a body swap.
 
 htmx is vendored, no CDN: `static/js/htmx.min.js` is **htmx.org 2.0.11** from the npm tarball
 (`https://registry.npmjs.org/htmx.org/-/htmx.org-2.0.11.tgz`, integrity

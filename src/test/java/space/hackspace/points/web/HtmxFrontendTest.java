@@ -160,8 +160,9 @@ class HtmxFrontendTest {
         Task t = task("Header csrf");
         String page = "http://localhost/t/" + t.getSlug();
         // what app.js sends: the token as X-CSRF-TOKEN header (hx-post on the GET-method delete form)
+        // (any PRG redirect: stream A changes the claim target to a celebration page)
         mvc.perform(hx(post("/t/" + t.getSlug() + "/done"), page).with(browser("alice", Perm.CLAIM)).with(csrf().asHeader()))
-                .andExpect(redirectedUrl("/t/" + t.getSlug()));
+                .andExpect(status().is3xxRedirection());
         mvc.perform(hx(post("/t/" + t.getSlug() + "/delete"), page).with(browser("carol", Perm.DELETE)).with(csrf().asHeader()))
                 .andExpect(redirectedUrl("/"));
         mvc.perform(get("/t/" + t.getSlug())).andExpect(status().isNotFound());

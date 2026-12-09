@@ -14,6 +14,35 @@
     if (input && input.value) e.detail.headers['X-CSRF-TOKEN'] = input.value;
   });
 
+  // Boosting swaps only <body>. Some pages need a real page load: non-HTML responses (calendar.ics, qr.svg),
+  // pages with their own <head> extras (another stylesheet, a kiosk meta refresh) or <body> attributes (class).
+  // For a boosted GET whose response is like that, skip the swap and navigate for real. Generic, so new pages
+  // need no per-link hx-boost="false" (adding one still saves a request).
+  function abs(href) { try { return new URL(href, location.href).href; } catch (err) { return href; } }
+  function sheets(doc) {
+    return [].map.call(doc.querySelectorAll('link[rel~="stylesheet"][href]'), function (l) { return abs(l.getAttribute('href')); });
+  }
+  function bodyAttrs(body) {
+    return [].filter.call(body.attributes, function (a) { return a.name !== 'hx-boost'; })
+      .map(function (a) { return a.name + '=' + a.value; }).sort().join(' ');
+  }
+  function needsFullLoad(xhr, html) {
+    if (!/^text\/html/i.test(xhr.getResponseHeader('Content-Type') || '')) return true;
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var have = sheets(document);
+    if (sheets(doc).some(function (h) { return have.indexOf(h) < 0; })) return true;
+    if ([].some.call(doc.querySelectorAll('meta[http-equiv="refresh" i]'), function (m) { return !m.closest('noscript'); })) return true;
+    return bodyAttrs(doc.body) !== bodyAttrs(document.body);
+  }
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    var d = e.detail;
+    if (!d.boosted || !d.requestConfig || d.requestConfig.verb !== 'get' || d.xhr.status >= 400) return;
+    if (needsFullLoad(d.xhr, d.serverResponse || '')) {
+      d.shouldSwap = false;
+      window.location.href = d.xhr.responseURL || d.requestConfig.path;
+    }
+  });
+
   // htmx 2 does not swap 4xx/5xx by default. For whole-page (body-target) requests such as boosted links and
   // forms, show the server's error page like a normal navigation would (403 "Not allowed", 404, ...).
   // Polls and other partial targets keep the old content instead of injecting an error page.

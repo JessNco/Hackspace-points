@@ -63,6 +63,25 @@ try {
   const themed = await b.eval(`document.documentElement.dataset.theme + '|' + document.getElementById('theme-toggle').textContent`);
   check('theme toggle still works after a boosted swap', themed.startsWith('light|') && themed.includes('Light'), themed);
   await b.eval(`localStorage.removeItem('hp-theme'); document.documentElement.removeAttribute('data-theme'); true`);
+  // no htmx history snapshots (historyCacheSize 0): Back must do a real reload of the previous page
+  await b.navAction(`history.back(); true`);
+  check('back button after a boosted link: full reload of the previous page', b.lastNav === 'load'
+    && (await b.url()) === APP + '/' && (await b.eval(`!!document.querySelector('#task-list')`)), `${b.lastNav} ${await b.url()}`);
+  check('no htmx history snapshot in localStorage', (await b.eval(`localStorage.getItem('htmx-history-cache')`)) === null);
+  // pages that need a real load under a boosted body: non-HTML (e.g. calendar.ics, qr.svg) ...
+  const addLink = href => b.eval(`(() => { const a = document.createElement('a'); a.id = 'probe'; a.href = ${js(href)};
+      a.textContent = 'probe'; document.querySelector('main').append(a); htmx.process(a); return true; })()`);
+  await addLink('/icons/icon.svg');
+  await b.navAction(`document.getElementById('probe').click(); true`);
+  check('boosted link to a non-HTML resource becomes a real navigation', b.lastNav === 'load' && (await b.url()).endsWith('/icons/icon.svg'),
+    `${b.lastNav} ${await b.url()}`);
+  // ... and pages whose <head> needs something the current page lacks (stream D: features.css, kiosk refresh)
+  await b.goto(APP + '/');
+  await b.eval(`document.querySelector('link[href$="app.css"]').setAttribute('href', '/css/app.css?old'); true`);
+  await addLink('/t/water-the-plants');
+  await b.navAction(`document.getElementById('probe').click(); true`);
+  check('boosted link to a page needing another stylesheet becomes a real navigation', b.lastNav === 'load'
+    && (await b.url()).endsWith('/t/water-the-plants'), `${b.lastNav} ${await b.url()}`);
 
   // ---- polling: index list + leaderboards, then task points, update without reload after out-of-band claims
   await b.goto(APP + '/');
