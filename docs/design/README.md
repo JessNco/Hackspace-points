@@ -28,6 +28,5 @@ data), `stream-b` (htmx, PWA), `stream-c` (stateless sessions, EventSink, task_a
 - **Events:** new event types are constants in `PointsEvent`, published through `TaskEvents` inside the
   transaction. They keep the `task.<name>` form, because `shortType()` and the MQTT topic
   `hackspace/points/<event>/<slug>` depend on it.
-- **One time zone:** stream A reads `hackspace.time-zone` (`LocalZone`) and stream D reads `hackspace.timezone`
-  (`SeasonService`). Merge them into one property at integration. Night-owl badges, day streaks and pause schedules
-  all need it.
+- **One time zone:** `hackspace.timezone` (`HACKSPACE_TIMEZONE`, default Europe/London), read by both `LocalZone`
+  and `SeasonService` (unified at integration). Night-owl badges, day streaks and pause schedules should use it too.
