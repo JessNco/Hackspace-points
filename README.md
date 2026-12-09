@@ -160,7 +160,7 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `BIND_ADDRESS` / `PORT` | `127.0.0.1` / `8080` | Put it behind a TLS reverse proxy for real use |
 | `SESSION_TIMEOUT` | `8h` | HTTP session idle timeout (sessions are stored in the database) |
 | `HACKSPACE_TOKEN_REFRESH_SKEW` | `60s` | UMA mode: refresh the login access token this long before it expires |
-| `MANAGEMENT_PORT` / `MANAGEMENT_ADDRESS` | `9090` / `127.0.0.1` | Actuator (all metrics, health, info). No auth there: keep it internal. `-1` disables it |
+| `MANAGEMENT_PORT` / `MANAGEMENT_ADDRESS` | `9190` / `127.0.0.1` | Actuator (all metrics, health, info). No auth there: keep it internal. `-1` disables it |
 | `HACKSPACE_PLUGIN_DIR` | – | Directory of drop-in `EventSink` jars |
 | `HACKSPACE_EVENTS_SCHEDULER` / `HACKSPACE_EVENTS_SCAN_INTERVAL` | `true` / `30s` | Time-based events (claimable/due/maxed) |
 | `HACKSPACE_EVENTS_LOG` | `false` | Log every event as JSON |
@@ -260,7 +260,7 @@ constructor and run on their own thread. Inside the app (or a fork), any Spring 
 
 ## Metrics
 
-- **Management port** (`MANAGEMENT_PORT`, default `9090`, bound to `127.0.0.1`): `/actuator/prometheus` has
+- **Management port** (`MANAGEMENT_PORT`, default `9190` (not 9090, which Cockpit and Prometheus itself use), bound to `127.0.0.1`): `/actuator/prometheus` has
   everything (JVM, HTTP, DB pool, Spring Session, event delivery and the task metrics), plus `/actuator/health`,
   `/actuator/info` and `/actuator/metrics`. There's no auth on that port, so don't expose it publicly.
 - **Public `GET /metrics`** on the main port has **only task-level metrics**. It's anonymous when public-read is on,

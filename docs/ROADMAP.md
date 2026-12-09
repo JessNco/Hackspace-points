@@ -30,7 +30,7 @@ scheduled. **Q** = open question for the humans: make a sensible default, note i
 - springdoc **3.x is Spring Boot 4 only**. Use **springdoc 2.10.1** (built on Boot 3.5.16).
 - Defining your own `PrometheusMeterRegistry` bean makes Boot's Prometheus auto-config back off (see P1 metrics).
 - `@SpringBootTest` disables metrics export (no `/actuator/prometheus`) unless the test has `@AutoConfigureObservability`.
-- Actuator lives on `MANAGEMENT_PORT` (default 9090). Two instances on one host need different management ports.
+- Actuator lives on `MANAGEMENT_PORT` (default 9190; it was 9090 until the post-merge fixes, which clashed with Cockpit and Prometheus). Two instances on one host need different management ports.
 - Don't `mvn package` while an app is running from `target/*.jar`: it overwrites the jar under the JVM.
 
 ## Decisions already made (by the user)
@@ -340,7 +340,7 @@ Open questions / follow-ups:
 
 **C2. Metrics.**
 - Add `micrometer-registry-prometheus`.
-- Management server on its own port (`MANAGEMENT_PORT`, default 9090, bound to 127.0.0.1) exposing `prometheus`,
+- Management server on its own port (`MANAGEMENT_PORT`, default 9090 at the time, now 9190, bound to 127.0.0.1) exposing `prometheus`,
   `health`, `info` and `metrics`: **all** app + JVM + task metrics.
 - Public `GET /metrics` on the main port exposing **only task metrics** (`hackspace_task_points{task}`,
   `…_due_ratio`, `…_claimable`, `hackspace_claims_total{task}`, `hackspace_points_awarded_total`).

@@ -34,7 +34,7 @@ import space.hackspace.points.security.HackspaceSecurityProperties;
 public class MetricsSecurityConfig {
 
     /**
-     * Actuator endpoints. With a separate management port (the default, 9090 on 127.0.0.1) this matches only
+     * Actuator endpoints. With a separate management port (the default, 9190 on 127.0.0.1) this matches only
      * requests on that port, which is protected by binding to loopback/an internal network: no auth.
      * If MANAGEMENT_PORT is set to the main port, only health is public and the rest needs a bearer token.
      * Also covers the status-only health group served on the main port at {@code /healthz}.
