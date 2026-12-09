@@ -80,7 +80,11 @@ activeElapsed(now) = (now − lastDoneAt) − paused_seconds − (paused_since !
 - `Task.ramp().points`, `dueRatio`, `dueAt`, `claimableAt` and the exponential's dead-time offset all switch from
   `Duration.between(lastDoneAt, now)` to `activeElapsed(now)`.
 - `dueAt()` = `lastDoneAt + interval + paused_seconds` while running. While paused, it's the projected time if the
-  pause has a known end (`pauseEnd + remaining`), and otherwise null.
+  pause has a known end (`paused_until + remaining`), and otherwise null.
+  - `paused_until` is stored on the task by `syncPause`, so `Task` doesn't need to look up `pause_period`. It is the
+    end of the global period when the task is paused only by a global pause with an `ends_at`, and null otherwise
+    (open-ended, manual pause or disabled).
+  - With overlapping periods, it's the latest `ends_at` among the active ones.
 - `claimableAt()` likewise. **Dead time counts active time only**, which is consistent. With `MIN_DEAD_TIME`, the
   1-minute floor is always wall-clock, so double presses are still blocked.
 - `Task` stays self-contained: no service lookups inside the entity, and every caller that goes through `Task`
@@ -94,8 +98,9 @@ shouldPause = disabled || (!neededNow && (taskPaused || (globalPauseActive && pa
 
 `TaskService.syncPause(task, now)`:
 - if `shouldPause` and `paused_since == null`: set `paused_since = now`
+- if `shouldPause`: (re)compute `paused_until` as above
 - if `!shouldPause` and `paused_since != null`: `paused_seconds += now − max(paused_since, lastDoneAt)`, then
-  `paused_since = null`
+  `paused_since = null` and `paused_until = null`
 
 It's called on:
 - pause start and end (for all tasks, in one transaction)
@@ -115,6 +120,7 @@ alter table task add column disabled boolean default false not null;
 alter table task add column disabled_reason varchar(200);
 alter table task add column paused_since timestamp(6) with time zone;        -- derived state, see syncPause
 alter table task add column paused_seconds bigint default 0 not null;        -- within the current cycle
+alter table task add column paused_until timestamp(6) with time zone;        -- known end of a global pause, for dueAt()
 alter table task add column needed_at timestamp(6) with time zone;           -- null = not needed now
 alter table task add column needed_until timestamp(6) with time zone;
 alter table task add column needed_by varchar(255);                          -- sub, or "sensor:<source>"
@@ -160,8 +166,9 @@ Overlapping periods are allowed. `globalPauseActive` = any row in state `ACTIVE`
 - Task JSON gains `pausable`, `paused` (effective: true if it's frozen for any reason), `pauseReason` (`DISABLED`,
   `TASK`, `GLOBAL` or null), `disabled`, `disabledReason`, `neededNow`, `neededReason`, `neededUntil` and `dueAt`
   (nullable).
-- `GET /api/v1/tasks` leaves out disabled tasks unless `?includeDisabled=true` (manage). This is the only behaviour
-  change to an existing endpoint, and it's defensible because "disabled" didn't exist before.
+- `GET /api/v1/tasks`: whether to leave out disabled tasks by default is an open question (below), because it
+  changes what an existing endpoint returns. `?includeDisabled=true` (manage) or `?includeDisabled=false` works
+  either way.
 - `POST /api/v1/tasks/{slug}/needed` `{"reason","until"}` and `DELETE /api/v1/tasks/{slug}/needed`.
 - `GET /api/v1/pauses` (public under public-read: the banner is public anyway), `POST /api/v1/pauses`
   `{"startsAt","endsAt","reason"}` and `DELETE /api/v1/pauses/{id}` (ends an active pause now, or deletes a planned
@@ -257,3 +264,9 @@ feature.
   `space.paused`/`space.resumed` event once `PointsEvent` allows a null task (a small SPI change, and a v2-ish
   decision for plugins).
 - **Needed-now auto-expiry default?** Recommend **24 hours**.
+- **Should `GET /api/v1/tasks` hide disabled tasks by default?** Hiding them changes the response of an existing v1
+  endpoint, which the contract rule ("only add fields") arguably forbids. The alternative is to include them, with
+  `"disabled": true`, and let clients filter. Recommend **hide by default**: "disabled" didn't exist before, so no
+  current client can depend on seeing disabled tasks, and a client that doesn't know the new field would otherwise
+  show switched-off tasks as claimable. If you read the contract strictly, include them instead and add
+  `?includeDisabled=false`.

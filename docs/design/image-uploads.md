@@ -144,8 +144,10 @@ completion stays. The views treat a missing image as "expired".
 ## API and UI changes
 
 **UI (no-JS first):**
-- The task form and claim form become `enctype="multipart/form-data"`. Spring's `CsrfFilter` reads `_csrf` from
-  multipart bodies, because `MultipartFilter` runs early with Boot's defaults. Check this in a test (see *Test plan*).
+- The task form and claim form become `enctype="multipart/form-data"`. CSRF should keep working: the hidden
+  `_csrf` field is in the multipart body, and Spring Security's documentation covers this case. This hasn't been
+  verified in this app, though, so it's covered by an explicit MockMvc test (see *Test plan*). If it fails, add
+  Spring's `MultipartFilter` ahead of the security filter chain.
 - The claim stays a single POST, with the photo in the same form as the co-claimers and extra data, and then the
   usual POST-redirect-GET to the celebration page. So there's no two-step upload in the UI and no orphan images.
 - htmx: a boosted form with `enctype="multipart/form-data"` is sent by htmx as `FormData`. `hx-disabled-elt` already

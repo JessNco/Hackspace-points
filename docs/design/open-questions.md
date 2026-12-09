@@ -10,7 +10,7 @@ Status: design, P2. Flyway range `V80–V89`. Each item gives the problem, a rec
 | a | Calendar feed when public-read is off | Per-member secret feed URL `/calendar/<token>.ics`, SHA-256 hashed in a table, one per member, rotate = replace | S |
 | b | Should `/qr` be manager-only? | **No.** Keep it as is (public under public-read, login otherwise). | none |
 | c | Outbox versus at-most-once events | **Keep at-most-once** for now. Build the outbox (sketch below) only when a consumer needs reliability. | M, if ever |
-| d | MQTT defaults | QoS 1, events never retained, retained state off, TLS via `ssl://` with hostname verification **on**, optional CA file, credentials from env, an LWT status topic | S |
+| d | MQTT defaults | QoS 1, events never retained, retained state off, TLS via `ssl://` plus an optional CA file (hostname verification stays on), credentials from env, an LWT status topic | S |
 | e | Co-claimer eligibility gap | Snapshot "can claim" on the member at each authenticated request (roles mode), and give co-claimers a one-click "that wasn't me" | S–M |
 | f | Kiosk "urgent" with curves | One `Urgency` function in the domain (NEEDED > MAXED > DUE > CLAIMABLE > NONE), **time-based** (`dueRatio ≥ 1`), shared by the kiosk, scanner and metrics | S |
 
@@ -37,8 +37,10 @@ Status: design, P2. Flyway range `V80–V89`. Each item gives the problem, a rec
   `Cache-Control: private, max-age=300` and `Referrer-Policy: no-referrer`.
 - **Revocation and expiry:**
   - one active token per member (creating a new one revokes the old)
-  - auto-revoked when the member's permission snapshot (see (e)) says they can no longer claim, or when they haven't
-    been seen for 180 days
+  - auto-revoked when the member hasn't logged in for 180 days (`Member.lastSeen`). It is **not** tied to
+    `can_claim` from (e): with public-read off, reading the calendar needs only a login, not claim permission, so
+    read-only members must keep their feed. A member removed from the IdP stops being seen and loses the feed after
+    180 days, or at once if a manager revokes it.
   - managers can revoke all feeds (a "panic button" after a leak)
 - `last_used_at` is updated at most once an hour (throttled like A's `lastSeen`).
 
@@ -138,9 +140,10 @@ per sink not guaranteed, documented).
   - Support `ssl://host:8883` (Paho's scheme) with the JVM truststore.
   - Add `hackspace.events.mqtt.ca-file` (PEM) for a hackspace's own Mosquitto CA, building an `SSLSocketFactory`
     from it.
-  - **Turn on hostname verification**: `options.setHttpsHostnameVerificationEnabled(true)`. It's off by default in
-    Paho 1.2.5, which makes TLS trivially MITM-able. This is a one-line fix in `MqttSink`, and the sensor client
-    needs it too.
+  - **Hostname verification** is on by default in Paho 1.2.5 (checked: `MqttConnectOptions` initialises
+    `httpsHostnameVerificationEnabled = true`). Set it explicitly in `MqttSink` and the sensor client anyway, and
+    assert it in a test, so a future refactor can't silently turn it off. Never expose a "disable verification"
+    switch; use `ca-file` for self-signed brokers.
   - Log a warning when credentials are configured with a `tcp://` URI to a non-loopback host (the password crosses
     the network in clear).
 - **Auth:**
@@ -157,7 +160,7 @@ per sink not guaranteed, documented).
   `badge`) fit that pattern.
 
 **Tests:**
-- `MqttSink` config test: the TLS options are built, and hostname verification is on
+- `MqttSink` config test: the TLS options are built, and hostname verification is explicitly on
 - a mosquitto with TLS and a self-signed CA in the manual integration checklist
 - LWT is published on an unclean disconnect (kill the client)
 
@@ -206,7 +209,7 @@ deploy day.
 **Security.**
 - The snapshot is only ever used to decide whether someone can *receive* a share. It never grants an action. Actions
   still need the actor's own live permission check.
-- The same snapshot gates feed tokens in (a).
+- Feed tokens in (a) use `lastSeen`, not this snapshot, because reading needs no claim permission.
 
 **Tests:**
 - the interceptor updates `can_claim` for a claim-role token and a no-role token
@@ -242,7 +245,7 @@ public Urgency urgency(Instant now) {
     if (neededNow(now))                       return NEEDED;
     if (!isClaimable(now))                    return NONE;
     double r = dueRatio(now);                 // time-based, unboosted
-    if (cap > 0 && (r >= cap || currentPoints(now) >= maxPoints())) return MAXED;
+    if (cap > 0 && (r >= cap || naturalPoints(now) >= maxPoints())) return MAXED;  // unboosted pot
     if (r >= 1)                               return DUE;
     return CLAIMABLE;
 }
@@ -254,6 +257,9 @@ public Urgency urgency(Instant now) {
   before `ratio = cap`. The pulsing tile should match the number on it.
 - The scanner keeps its own upward-only, CAS-claimed levels (CLAIMABLE, DUE, MAXED) but computes them through
   `urgency()`, minus `NEEDED`, which has its own event. So kiosk and MQTT never disagree.
+- `naturalPoints(now)` is the curve's pot **without** the needed-now boost. `currentPoints(now)` (what a claim
+  awards) applies the boost on top. Otherwise a `CAP` boost would make the task MAXED and the scanner would emit
+  `task.maxed` (timer-pausing.md requires the scanner to ignore the boost).
 - Kiosk sort: urgency descending, then `dueRatio` descending, then name.
 
 **Tests:**
@@ -275,8 +281,8 @@ public Urgency urgency(Instant now) {
 - **(b)** Restrict `/qr`? Recommend **no**. Add the toggle only on request.
 - **(c)** Outbox now? Recommend **no**. Add webhook retries for 5xx and timeouts now (cheap), and the outbox when
   something must not miss events.
-- **(d)** Turn on the retained state topic by default? Recommend **no** (stale points). Do turn on TLS hostname
-  verification, a bug-level fix.
+- **(d)** Turn on the retained state topic by default? Recommend **no** (stale points). Add `ssl://` and `ca-file`
+  support, with hostname verification pinned on.
 - **(d)** Publish an LWT status topic? Recommend **yes**.
 - **(e)** Snapshot window for co-claimer eligibility? Recommend **90 days**, plus "that wasn't me".
 - **(f)** Urgent = due by time, or by points? Recommend **by time (`dueRatio ≥ 1`)**, with "maxed" also true when the

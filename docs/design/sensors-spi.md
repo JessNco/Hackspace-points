@@ -56,6 +56,10 @@ So **system attribution writes no `Completion` row**:
 **Credit-next-human** stores the pending pot on the task: `pending_done_at`, `pending_points` and `pending_until`.
 - A claim inside the window takes `pending_points` (not the current pot, which is about 0 since the reset), bypasses
   dead time for this one claim, and clears the pending fields.
+- That claim does **not** call `markDone` again. The cycle already restarted at the signal time, so `lastDoneAt`
+  stays at `pending_done_at` and the scanner's cycle is untouched.
+- If someone claims the *new* cycle normally (outside the pending window, or after the credit was taken), that claim
+  calls `markDone` as usual.
 - The `Completion.doneAt` is the claim time. The completion's `data` records `{"sensorDoneAt": "…"}` for the curious.
 - A manager can "dismiss" a pending credit (wrong person in the room, test signal).
 
@@ -126,7 +130,7 @@ public interface SensorContext {
     SignalOutcome submit(SensorSignal signal);
 }
 
-public enum SignalOutcome { APPLIED, DEBOUNCED, DUPLICATE, NO_TRIGGER, IGNORED_DEAD_TIME, IGNORED_DISABLED, FAILED }
+public enum SignalOutcome { APPLIED, DEBOUNCED, DUPLICATE, NO_TRIGGER, IGNORED_DEAD_TIME, IGNORED_STALE, IGNORED_DISABLED, FAILED }
 ```
 
 - Discovery is exactly as in stream C's `EventDispatcher`: Spring beans plus `ServiceLoader` plus jars in the plugin
@@ -144,6 +148,12 @@ public enum SignalOutcome { APPLIED, DEBOUNCED, DUPLICATE, NO_TRIGGER, IGNORED_D
 - `complete`/`restart` during the task's dead time is `IGNORED_DEAD_TIME`. Somebody just claimed it, so the door
   opening again is them.
 - Signals with `observedAt` older than 1 hour are ignored. This covers retained-message replays after a reconnect.
+- Signals with `observedAt` at or before the task's `lastDoneAt` are `IGNORED_STALE`, so a late signal can never move
+  the timer backwards past a human claim. `complete`/`restart` apply `markDone(observedAt)` only when
+  `observedAt > lastDoneAt`.
+- **Minimum debounce is 60 s**, whatever the trigger says. A source whose messages carry no timestamp gets a
+  local-clock `observedAt`, so instances compute different dedupe keys. Then only the debounce window keeps the
+  instances from double-applying, and a floor makes that safe.
 
 **Dedupe across instances:**
 - Without shared subscriptions, every instance gets every MQTT message and runs the same deterministic detector, so
@@ -163,7 +173,8 @@ update sensor_trigger_state
 - One row changes: this instance applies the action **in the same transaction** (task row lock, as in `claim`).
 - Zero rows: `DUPLICATE` or `DEBOUNCED`.
 - `dedupeKey` defaults to `source|sensor|signal|observedAt truncated to the second`. Detectors set `observedAt` from
-  the message (Shelly payloads carry a timestamp), not from the local clock, so all instances compute the same key.
+  the message where it has a timestamp (Shelly payloads do), so all instances compute the same key. Otherwise they
+  fall back to the local clock, and the 60 s minimum debounce does the dedupe.
 - The first signal for a trigger inserts the state row in its own transaction, catching the duplicate-key error
   exactly as `TaskAlertScanner.insert` does.
 - **Detector state is in memory per instance**, the one exception to "no in-memory state". It's acceptable because:
@@ -275,8 +286,12 @@ counted in a metric, not stored.
 - HTTP and webhook signals arrive at exactly one instance. They still go through the same CAS, which handles client
   retries and duplicate deliveries.
 - MQTT is covered above: every instance subscribes, DB CAS, deterministic dedupe keys, no shared subscriptions.
-- MQTT session: `cleanSession=false` with QoS 1 for the sensor client, so short disconnects don't drop signals. The
-  extra duplicates are handled by dedupe.
+- MQTT session: `cleanSession=true` by default. A persistent session needs a client id that is stable across
+  restarts, but the default id comes from `SinkContext.instanceId()`, which is unique per process, so every restart
+  would leave an orphaned session queueing messages on the broker.
+  - Operators who want short disconnects not to drop signals can set a stable per-instance
+    `hackspace.sensors.mqtt.client-id` (e.g. from the pod name), which turns on `cleanSession=false`.
+  - Duplicates from either mode are handled by dedupe.
 - Pending-credit expiry is a CAS in the alert scanner's loop:
   `update task set pending_*=null where id=? and pending_until <= ? and pending_done_at = <old>`.
 
@@ -292,7 +307,7 @@ counted in a metric, not stored.
   - debounce
   - ignore during dead time
   - ignore disabled tasks
-  - stale `observedAt`
+  - stale `observedAt` (older than 1 h, and at or before `lastDoneAt` after a human claim)
   - credit-next-human: claim inside the window takes the frozen pot and bypasses dead time; claim after the window
     gets the normal pot; dismiss
 - **Multi-instance:** two `SensorService`s on one DB (as in `TaskAlertScannerTest`) submit the same signal

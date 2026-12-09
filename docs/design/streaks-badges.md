@@ -97,12 +97,18 @@ public interface BadgeRule {                        // Spring beans; a later SPI
   - Rules are cheap (indexed counts).
   - Skip any rule the member already holds (one query per participant:
     `select badge_id, scope from badge_award where member_sub=?`).
-- **Insert** with the unique constraint. On Postgres a duplicate-key error poisons the transaction, so either
-  pre-check (the row lock on the task already serialises claims on *this* task, though two different tasks can race
-  for "Centurion"), or insert in a `REQUIRES_NEW` transaction and catch `DataIntegrityViolationException`, exactly
-  as `TaskAlertScanner.insert` does. Use the latter.
-- **Season badges:** awarded when a season ends, by the scheduled scanner on every instance. Whoever inserts first
-  wins, the others hit the unique constraint, and nobody needs to coordinate.
+- **Insert** with the unique constraint, **inside the claim transaction**, so that an award exists only if the
+  claim commits. Don't use a `REQUIRES_NEW` transaction: it would commit the award even if the claim then rolled
+  back, leaving an orphan award that is never announced. That's unlike `TaskAlertScanner.insert`, which emits
+  nothing.
+  - On Postgres, a plain duplicate-key error would poison the claim transaction. So use a conflict-tolerant insert:
+    `insert … on conflict (member_sub, badge_id, scope) do nothing` on Postgres, and
+    `merge into badge_award key (member_sub, badge_id, scope) …` on H2 (vendor-specific SQL in a small DAO).
+  - Emit `task.badge` only when the insert reports one row inserted.
+  - The pre-check above avoids most conflicts. The insert only has to handle the rare race between two claims on
+    different tasks.
+- **Season badges:** awarded when a season ends, by the scheduled scanner on every instance, with the same
+  conflict-tolerant insert. Whoever inserts first wins, the others insert 0 rows, and nobody needs to coordinate.
 - **Backfill on deploy:** a one-off job (triggered by a Flyway Java migration `V61__backfill_badges`, or on first
   start via a `badge_backfill_done` flag row claimed by CAS) replays history in `done_at` order and inserts awards
   with `announced=false`. No event flood, and no surprise confetti on someone's next unrelated claim.
@@ -180,8 +186,10 @@ public interface BadgeRule {                        // Spring beans; a later SPI
   - ISO week 53
   - joint claims (a co-claimer counts, unless their share is 0)
   - task streak broken by another member
-- `BadgeService` inside `claim`: badges for every participant, no duplicates on a re-run, the `REQUIRES_NEW`
-  duplicate handling on Postgres (the transaction isn't poisoned, so the claim still commits).
+- `BadgeService` inside `claim`:
+  - badges for every participant, and no duplicates on a re-run
+  - a conflicting insert on Postgres and H2 doesn't poison the transaction, so the claim still commits
+  - a claim that rolls back (e.g. 409 under the lock) leaves no award
 - Concurrency: two claims on different tasks crossing the same threshold at once give one award and one event.
 - Backfill: replaying a fixture history gives the expected awards, all `announced=false`, and no events.
 - Celebration: `newBadges` shows only this completion's announced awards; reload is stable.

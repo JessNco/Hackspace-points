@@ -216,32 +216,11 @@ Design docs for the P2 items and for the streams' open questions are in [docs/de
 written against `master` plus the unmerged stream-a…d branches, and reserve Flyway `V40–V89`. Each one ends with
 questions for the humans, each with a recommended answer.
 
-- [Image uploads](design/image-uploads.md): task photos and proof-of-claim photos.
-  - Stored in the DB by default, behind an `ImageStore` interface (FS/S3 optional).
-  - Server-side re-encode to JPEG, with EXIF orientation applied and all metadata dropped.
-  - Magic-byte sniffing, pixel caps, safe headers.
-  - Multipart claim (UI and API).
-  - Proof photos visible to members only, with 90-day retention.
-- [Sensors SPI](design/sensors-spi.md): HTTP (client-credentials) and HMAC webhook-in, an MQTT subscriber, and a
-  `SensorSource` SPI mirroring `EventSink`.
-  - Actions: complete, restart or needed-now.
-  - Attribution: credit-next-human or system. System writes no completion row, so nothing leaks into leaderboards.
-  - Debounce and multi-instance dedupe use a per-trigger CAS.
-- [Streaks & badges](design/streaks-badges.md): weekly and per-task streaks computed from completions.
-  - Badge awards are materialised (`badge_award`, unique per member, badge and scope) and keyed to the completion,
-    for the celebration page.
-  - New `task.badge` event. Silent backfill.
-- [Timer pausing](design/timer-pausing.md): global, scheduled and per-task pauses via paused-time accounting
-  (`lastDoneAt` is never shifted, so `task_alert` cycles hold).
-  - "Needed now" makes a task claimable at once, worth at least base points, first on the kiosk.
-  - "Disable" hides a task but keeps its QR page friendly.
-- [Open questions](design/open-questions.md):
-  - (a) hashed per-member calendar feed tokens
-  - (b) keep `/qr` as is
-  - (c) keep at-most-once events; outbox sketched for later
-  - (d) MQTT TLS with hostname verification, LWT, QoS 1, no retain
-  - (e) member permission snapshot plus "that wasn't me" for co-claimers
-  - (f) one time-based `Urgency` function shared by the kiosk, scanner and metrics
+- [Image uploads](design/image-uploads.md): task and proof photos stored in the DB by default, re-encoded server-side with metadata stripped, and proof photos visible to members only.
+- [Sensors SPI](design/sensors-spi.md): HTTP, HMAC and MQTT signals plus a `SensorSource` SPI that can complete a task, restart its cycle or flag it "needed now", with credit-next-human attribution and per-trigger CAS dedupe.
+- [Streaks & badges](design/streaks-badges.md): streaks computed from completions, badge awards materialised per completion for the celebration page, and a new `task.badge` event.
+- [Timer pausing](design/timer-pausing.md): global and per-task pauses through paused-time accounting (`lastDoneAt` never shifts), plus "needed now" and "disable".
+- [Open questions](design/open-questions.md): recommendations on feed tokens, `/qr`, the outbox, MQTT defaults, co-claimer eligibility and kiosk urgency.
 
 ## Parked / open items not yet decided
 
