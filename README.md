@@ -17,7 +17,7 @@ and optionally Keycloak UMA if you're feeling silly.
   at least one minute is always enforced against double presses). The task page shows a disabled button with an
   "available in …" countdown. A claim inside dead time gets `409` on the API and a friendly message in the UI.
 - **Celebration page:** a claim redirects to `/t/<slug>/done/<id>`. It shows the points, your total for the
-  calendar quarter, your rank and how it changed, and when the task is next claimable. Each member picks a style
+  leaderboard season (`HACKSPACE_SEASON`, same numbers as `/leaderboard`), your rank and how it changed, and when the task is next claimable. Each member picks a style
   (confetti, calm, stats nerd) on `/me/settings`. The confetti is CSS-only and is hidden when you prefer reduced
   motion. To add a style, write one `CelebrationStyle` `@Component` plus `templates/celebrate/<id>.html`.
 - **Joint claims:** the claimer can tick co-claimers. The pot is split equally and the claimer gets the remainder.
