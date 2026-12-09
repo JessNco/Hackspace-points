@@ -189,10 +189,14 @@ navigations always go to the network, with the offline page as fallback. It neve
 
 | Database | `DATABASE_URL` example | Tested with |
 |---|---|---|
-| H2 (default, file) | `jdbc:h2:file:./data/points;AUTO_SERVER=FALSE` | H2 2.3 (bundled); fine for one instance |
+| H2 (default, file) | `jdbc:h2:file:./data/points;AUTO_SERVER=FALSE;DB_CLOSE_ON_EXIT=FALSE` | H2 2.3 (bundled); fine for one instance |
 | PostgreSQL | `jdbc:postgresql://db:5432/points` | PostgreSQL 17 |
 | MySQL | `jdbc:mysql://db:3306/points` | MySQL 8.4 LTS (8.4.13) |
 | MariaDB | `jdbc:mariadb://db:3306/points` | MariaDB 11.4 LTS (11.4.14) |
+
+Keep `DB_CLOSE_ON_EXIT=FALSE` in your own H2 URLs: otherwise H2 closes the database from its own JVM shutdown hook
+while the app is still finishing requests (open live-update streams end with one more request each), which logs
+"Database is already closed" errors on every stop.
 
 All four drivers are bundled. The schema is managed by Flyway and checked by Hibernate (`ddl-auto: validate`) at
 startup: create an empty database and a user that may create tables in it, and the app does the rest.

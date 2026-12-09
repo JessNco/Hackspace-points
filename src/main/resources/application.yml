@@ -7,7 +7,7 @@ spring:
   application:
     name: hackspace-points
   datasource:
-    url: ${DATABASE_URL:jdbc:h2:file:./data/points;AUTO_SERVER=FALSE}
+    url: ${DATABASE_URL:jdbc:h2:file:./data/points;AUTO_SERVER=FALSE;DB_CLOSE_ON_EXIT=FALSE}
     username: ${DATABASE_USER:sa}
     password: ${DATABASE_PASSWORD:}
   jpa:
