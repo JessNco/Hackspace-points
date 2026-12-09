@@ -368,4 +368,81 @@ class ClaimMechanicsTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
                         .attribute("claimMessage", containsString("Unknown co-claimer")));
     }
+
+    // ---------------------------------------------------------------- A5: extra data
+
+    @Test
+    void extraFieldsAreFilledAtClaimTimeAndShownInHistory() throws Exception {
+        String created = mvc.perform(post("/api/v1/tasks").with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Buy milk","amount":3,"unit":"DAYS","basePoints":10,"cap":3,"deadTimeSeconds":0,
+                                 "extraFields":[{"label":"Use by","type":"DATE","required":true,"drivesDue":true},
+                                                {"label":"Brand","type":"CHOICE","choices":["Tesco","Lidl"]}]}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.extraFields[0].key").value("use-by"))
+                .andExpect(jsonPath("$.extraFields[1].choices[1]").value("Lidl"))
+                .andReturn().getResponse().getContentAsString();
+        String slug = created.replaceAll(".*\"slug\":\"([^\"]+)\".*", "$1");
+        clock.advance(Duration.ofDays(1));
+
+        mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM)))
+                .andExpect(status().isBadRequest()); // use-by is required
+        mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"data\":{\"use-by\":\"soon\"}}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"data\":{\"use-by\":\"2026-12-01\",\"colour\":\"x\"}}"))
+                .andExpect(status().isBadRequest()); // unknown field
+
+        Instant now = clock.instant();
+        String useBy = now.atZone(java.time.ZoneId.systemDefault()).toLocalDate().plusDays(10).toString();
+        mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"data\":{\"use-by\":\"" + useBy + "\",\"brand\":\"lidl\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.use-by").value(useBy))
+                .andExpect(jsonPath("$.data.brand").value("Lidl"));
+
+        // the use-by date drives the next due time (start of that day in the hackspace zone)
+        Task t = tasks.findBySlugAndArchivedFalse(slug).orElseThrow();
+        assertThat(t.dueAt()).isEqualTo(java.time.LocalDate.parse(useBy).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+        String shown = java.time.format.DateTimeFormatter.ofPattern(
+                java.time.LocalDate.parse(useBy).getYear() == now.atZone(java.time.ZoneId.systemDefault()).getYear()
+                        ? "d MMM" : "d MMM yyyy", java.util.Locale.ENGLISH).format(java.time.LocalDate.parse(useBy));
+        mvc.perform(get("/t/" + slug))
+                .andExpect(content().string(containsString("Use by: " + shown)))
+                .andExpect(content().string(containsString("Brand: Lidl")));
+
+        // UI claim with the form fields, after the use-by-driven cycle has passed
+        clock.advance(Duration.ofDays(11));
+        mvc.perform(get("/t/" + slug).with(browser("alice", Perm.CLAIM)))
+                .andExpect(content().string(containsString("name=\"data.use-by\"")))
+                .andExpect(content().string(containsString("sets when this is next due")));
+        String url = mvc.perform(post("/t/" + slug + "/done").with(browser("alice", Perm.CLAIM)).with(csrf())
+                        .param("data.use-by", useBy).param("data.brand", ""))
+                .andExpect(status().is3xxRedirection())
+                .andReturn().getResponse().getRedirectedUrl();
+        assertThat(url).contains("/done/");
+        mvc.perform(get(url).with(browser("alice", Perm.CLAIM)))
+                .andExpect(content().string(containsString("Use by: " + shown)));
+        assertThat(tasks.findBySlugAndArchivedFalse(slug).orElseThrow().getDueOverrideAt()).isNotNull();
+    }
+
+    @Test
+    void htmlFormEditsExtraFieldsAsText() throws Exception {
+        mvc.perform(post("/new").with(browser("bob", Perm.MANAGE)).with(csrf())
+                        .param("name", "Dehumidifier").param("amount", "1").param("unit", "WEEKS")
+                        .param("basePoints", "5").param("cap", "3").param("fieldsSpec", "Litres: number required"))
+                .andExpect(status().is3xxRedirection());
+        Task t = tasks.findAll().stream().filter(x -> x.getName().equals("Dehumidifier")).findFirst().orElseThrow();
+        assertThat(t.getExtraFields()).extracting(f -> f.key()).containsExactly("litres");
+        mvc.perform(get("/t/" + t.getSlug()).with(browser("bob", Perm.MANAGE)))
+                .andExpect(content().string(containsString("Litres: number required")));
+        mvc.perform(post("/new").with(browser("bob", Perm.MANAGE)).with(csrf())
+                        .param("name", "Bad fields").param("amount", "1").param("unit", "WEEKS")
+                        .param("basePoints", "5").param("cap", "3").param("fieldsSpec", "Colour: rainbow"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("type must be date, number, text or choice")));
+    }
 }

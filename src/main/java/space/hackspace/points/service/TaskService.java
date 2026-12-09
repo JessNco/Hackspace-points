@@ -26,6 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 import space.hackspace.points.domain.Completion;
 import space.hackspace.points.domain.CompletionRepository;
 import space.hackspace.points.domain.Curve;
+import space.hackspace.points.domain.ExtraField;
 import space.hackspace.points.domain.LeaderboardEntry;
 import space.hackspace.points.domain.Member;
 import space.hackspace.points.domain.MemberRepository;
@@ -63,10 +64,13 @@ public class TaskService {
     private final Clock clock;
     private final EntityManager em;
     private final MemberRepository members;
+    private final LocalZone zone;
 
     public TaskService(TaskRepository tasks, CompletionRepository completions, TaskAuthz authz,
-                       TaskResourceRegistry registry, Clock clock, EntityManager em, MemberRepository members) {
+                       TaskResourceRegistry registry, Clock clock, EntityManager em, MemberRepository members,
+                       LocalZone zone) {
         this.em = em;
+        this.zone = zone;
         this.members = members;
         this.tasks = tasks;
         this.completions = completions;
@@ -138,6 +142,10 @@ public class TaskService {
                 form.deadTime() == null ? Points.defaultDeadTime(form.interval()) : form.deadTime(),
                 form.getSteepness() == null ? Points.DEFAULT_STEEPNESS : form.getSteepness(),
                 form.getStartMultiplier() == null ? Points.DEFAULT_START_MULTIPLIER : form.getStartMultiplier());
+        List<ExtraField> fields = extraFields(form);
+        if (fields != null) {
+            t.setExtraFields(fields);
+        }
         tasks.save(t);
         registry.created(t);
         return t;
@@ -157,6 +165,10 @@ public class TaskService {
                         : t.getDeadTime().compareTo(form.interval()) > 0 ? form.interval() : t.getDeadTime(),
                 form.getSteepness() == null ? t.getSteepness() : form.getSteepness(),
                 form.getStartMultiplier() == null ? t.getStartMultiplier() : form.getStartMultiplier());
+        List<ExtraField> fields = extraFields(form);
+        if (fields != null) {
+            t.setExtraFields(fields);
+        }
         return t;
     }
 
@@ -189,6 +201,7 @@ public class TaskService {
         authz.require(auth, t, Perm.CLAIM);
         CurrentUser who = CurrentUser.of(auth);
         List<Member> co = resolveCoClaimers(who, request.coClaimers());
+        Map<String, String> data = checkData(t, request.data());
         // Re-read under a row lock: the copy loaded above may be stale if someone else claimed meanwhile.
         em.refresh(t, LockModeType.PESSIMISTIC_WRITE);
         if (t.isArchived()) {
@@ -204,11 +217,13 @@ public class TaskService {
         int mine = pot - share * co.size();
         String group = UUID.randomUUID().toString();
         List<Completion> rows = new ArrayList<>();
-        rows.add(completions.save(new Completion(t, who.sub(), who.displayName(), mine, now, group, who.sub())));
+        Completion own = new Completion(t, who.sub(), who.displayName(), mine, now, group, who.sub());
+        own.setData(data);
+        rows.add(completions.save(own));
         for (Member m : co) {
             rows.add(completions.save(new Completion(t, m.getSub(), m.getDisplayName(), share, now, group, who.sub())));
         }
-        t.markDone(now);
+        t.markDone(now, nextDue(t, data));
         return new ClaimResult(t, mine, who.displayName(), rows.get(0), List.copyOf(rows));
     }
 
@@ -275,9 +290,78 @@ public class TaskService {
         return prev == null ? task.getCreatedAt() : prev.getDoneAt();
     }
 
-    /** Extra data recorded with a claim, as display lines ("Use by: 12 Dec"). */
+    /** Extra data recorded with a claim, as display lines ("Use by: 12 Dec"), in the task's field order. */
     public List<String> extraDataLines(Task task, Completion c) {
-        return List.of();
+        Map<String, String> data = c.getData();
+        if (data.isEmpty()) {
+            return List.of();
+        }
+        List<String> lines = new ArrayList<>();
+        Set<String> shown = new java.util.HashSet<>();
+        for (ExtraField f : task.getExtraFields()) {
+            String v = data.get(f.key());
+            if (v != null) {
+                lines.add(f.label() + ": " + display(f.type(), v));
+                shown.add(f.key());
+            }
+        }
+        data.forEach((k, v) -> { // fields since removed from the task
+            if (!shown.contains(k)) {
+                lines.add(k + ": " + v);
+            }
+        });
+        return lines;
+    }
+
+    private String display(ExtraField.Type type, String v) {
+        if (type != ExtraField.Type.DATE) {
+            return v;
+        }
+        try {
+            java.time.LocalDate d = java.time.LocalDate.parse(v);
+            boolean thisYear = d.getYear() == now().atZone(zone.get()).getYear();
+            return java.time.format.DateTimeFormatter.ofPattern(thisYear ? "d MMM" : "d MMM yyyy", Locale.ENGLISH)
+                    .format(d);
+        } catch (java.time.format.DateTimeParseException e) {
+            return v;
+        }
+    }
+
+    /** Validates and normalises claim data against the task's fields; 400 with a friendly reason if wrong. */
+    private static Map<String, String> checkData(Task t, Map<String, String> given) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (ExtraField f : t.getExtraFields()) {
+            try {
+                String v = f.normalise(given.get(f.key()));
+                if (v != null) {
+                    out.put(f.key(), v);
+                }
+            } catch (IllegalArgumentException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
+        }
+        for (String k : given.keySet()) {
+            if (t.getExtraFields().stream().noneMatch(f -> f.key().equals(k))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Task has no field “" + k + "”");
+            }
+        }
+        return out;
+    }
+
+    /** Start of the day given in a "drives due" date field, if the claim filled it in. */
+    private Instant nextDue(Task t, Map<String, String> data) {
+        return t.getExtraFields().stream().filter(ExtraField::drivesDue).map(f -> data.get(f.key()))
+                .filter(java.util.Objects::nonNull).findFirst()
+                .map(d -> java.time.LocalDate.parse(d).atStartOfDay(zone.get()).toInstant())
+                .orElse(null);
+    }
+
+    private static List<ExtraField> extraFields(TaskForm form) {
+        try {
+            return form.extraFieldsOrNull();
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
     private static void checkInterval(TaskForm form) {

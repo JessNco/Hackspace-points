@@ -3,7 +3,11 @@ package space.hackspace.points.domain;
 import java.time.Duration;
 import java.time.Instant;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -71,6 +75,14 @@ public class Task {
     @Column(nullable = false)
     private double startMultiplier = Points.DEFAULT_START_MULTIPLIER;
 
+    /** Optional data asked for at claim time. */
+    @Convert(converter = ExtraFieldsConverter.class)
+    @Column(nullable = false, length = 4000)
+    private List<ExtraField> extraFields = new ArrayList<>();
+
+    /** Next due time set by a "drives due" date field at the last claim; replaces lastDoneAt + interval. */
+    private Instant dueOverrideAt;
+
     /** Keycloak UMA resource id, when running in UMA mode. */
     @Column(length = 64)
     private String umaResourceId;
@@ -107,12 +119,31 @@ public class Task {
     }
 
     public Points.Ramp ramp() {
-        return new Points.Ramp(curve, getInterval(), getDeadTime(), cap, steepness, startMultiplier);
+        return new Points.Ramp(curve, effectiveInterval(), effectiveDeadTime(), cap, steepness, startMultiplier);
+    }
+
+    /**
+     * The interval for the current cycle: normally the configured one; when a date field set the next due time
+     * (milk use-by), the time from the last claim to that date, so the curve reaches base points on that day.
+     */
+    public Duration effectiveInterval() {
+        if (dueOverrideAt == null) {
+            return getInterval();
+        }
+        Duration d = Duration.between(lastDoneAt, dueOverrideAt);
+        return d.compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : d;
+    }
+
+    /** Dead time, shortened if a due-date override made this cycle shorter than it. */
+    private Duration effectiveDeadTime() {
+        Duration interval = effectiveInterval();
+        return getDeadTime().compareTo(interval) > 0 ? interval : getDeadTime();
     }
 
     /** End of dead time: the earliest instant the task can be claimed again. */
     public Instant claimableAt() {
-        Duration gate = getDeadTime().compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : getDeadTime();
+        Duration dead = effectiveDeadTime();
+        Duration gate = dead.compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : dead;
         return lastDoneAt.plus(gate);
     }
 
@@ -122,7 +153,7 @@ public class Task {
 
     /** When the task is due (worth exactly its base points on the standard curves). */
     public Instant dueAt() {
-        return lastDoneAt.plus(getInterval());
+        return lastDoneAt.plus(effectiveInterval());
     }
 
     public int currentPoints(Instant now) {
@@ -130,7 +161,7 @@ public class Task {
     }
 
     public double dueRatio(Instant now) {
-        return Points.ratio(Duration.ofSeconds(intervalSeconds), lastDoneAt, now);
+        return Points.ratio(effectiveInterval(), lastDoneAt, now);
     }
 
     public int maxPoints() {
@@ -138,7 +169,17 @@ public class Task {
     }
 
     public void markDone(Instant now) {
+        markDone(now, null);
+    }
+
+    /** Reset the timer; {@code nextDue} (from a "drives due" date field) overrides the next due time if given. */
+    public void markDone(Instant now, Instant nextDue) {
         this.lastDoneAt = now;
+        this.dueOverrideAt = nextDue;
+    }
+
+    public void setExtraFields(List<ExtraField> fields) {
+        this.extraFields = new ArrayList<>(ExtraField.validate(fields));
     }
 
     public void archive() {
@@ -160,6 +201,8 @@ public class Task {
     public Duration getDeadTime() { return Duration.ofSeconds(deadTimeSeconds); }
     public double getSteepness() { return steepness; }
     public double getStartMultiplier() { return startMultiplier; }
+    public List<ExtraField> getExtraFields() { return List.copyOf(extraFields); }
+    public Instant getDueOverrideAt() { return dueOverrideAt; }
     public String getUmaResourceId() { return umaResourceId; }
     public void setUmaResourceId(String umaResourceId) { this.umaResourceId = umaResourceId; }
 }

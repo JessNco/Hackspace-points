@@ -1,8 +1,11 @@
 package space.hackspace.points.domain;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -50,6 +53,11 @@ public class Completion {
     @Column(nullable = false, length = 255)
     private String claimerSub;
 
+    /** Values of the task's extra fields at claim time, by field key (claimer's row only). */
+    @Convert(converter = JsonMapConverter.class)
+    @Column(nullable = false, length = 4000)
+    private Map<String, String> data = new LinkedHashMap<>();
+
     protected Completion() {
     }
 
@@ -81,4 +89,6 @@ public class Completion {
     public Instant getDoneAt() { return doneAt; }
     public String getClaimGroupId() { return claimGroupId; }
     public String getClaimerSub() { return claimerSub; }
+    public Map<String, String> getData() { return Map.copyOf(data); }
+    public void setData(Map<String, String> data) { this.data = new LinkedHashMap<>(data); }
 }

@@ -15,6 +15,7 @@ import jakarta.validation.constraints.Size;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import space.hackspace.points.domain.Curve;
+import space.hackspace.points.domain.ExtraField;
 
 /** Create/edit input, shared by the HTML form and the JSON API. */
 public class TaskForm {
@@ -71,6 +72,42 @@ public class TaskForm {
     @DecimalMin("0.01") @DecimalMax("100")
     private Double startMultiplier;
 
+    /** Extra fields as JSON (API). Takes precedence over {@link #fieldsSpec}. Null = default/unchanged. */
+    private java.util.List<ExtraField> extraFields;
+    /** Extra fields as editor text, one per line (HTML form). Null = default/unchanged; blank = none. */
+    @Size(max = 2000)
+    private String fieldsSpec;
+
+    /** The extra fields asked for, or null if the request didn't say. Throws IllegalArgumentException if invalid. */
+    public java.util.List<ExtraField> extraFieldsOrNull() {
+        if (extraFields != null) {
+            return ExtraField.validate(extraFields);
+        }
+        return fieldsSpec == null ? null : ExtraField.parse(fieldsSpec);
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "Extra fields: write one per line as “Label: type”")
+    public boolean isFieldsSpecValid() {
+        try {
+            extraFieldsOrNull();
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** The parse error for the extra fields, if any (shown next to the editor). */
+    @JsonIgnore
+    public String getFieldsError() {
+        try {
+            extraFieldsOrNull();
+            return null;
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
     public Duration interval() {
         return Duration.ofSeconds(Math.round(amount * unit.length.toSeconds()));
     }
@@ -124,6 +161,7 @@ public class TaskForm {
         }
         f.steepness = t.getSteepness();
         f.startMultiplier = t.getStartMultiplier();
+        f.fieldsSpec = ExtraField.toSpec(t.getExtraFields());
         return f;
     }
 
@@ -150,5 +188,9 @@ public class TaskForm {
     public Double getSteepness() { return steepness; }
     public void setSteepness(Double steepness) { this.steepness = steepness; }
     public Double getStartMultiplier() { return startMultiplier; }
+    public java.util.List<ExtraField> getExtraFields() { return extraFields; }
+    public void setExtraFields(java.util.List<ExtraField> extraFields) { this.extraFields = extraFields; }
+    public String getFieldsSpec() { return fieldsSpec; }
+    public void setFieldsSpec(String fieldsSpec) { this.fieldsSpec = fieldsSpec; }
     public void setStartMultiplier(Double startMultiplier) { this.startMultiplier = startMultiplier; }
 }

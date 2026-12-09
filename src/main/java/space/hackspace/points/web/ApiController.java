@@ -3,6 +3,7 @@ package space.hackspace.points.web;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import space.hackspace.points.domain.Curve;
+import space.hackspace.points.domain.ExtraField;
 import space.hackspace.points.domain.LeaderboardEntry;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
@@ -50,12 +52,13 @@ public class ApiController {
                           @Schema(description = "Exponential multiplier when dead time ends") double startMultiplier,
                           @Schema(description = "End of dead time: claims before this get 409") Instant claimableAt,
                           boolean claimable,
-                          @Schema(description = "When the task is due (worth its base points)") Instant dueAt) {
+                          @Schema(description = "When the task is due (worth its base points)") Instant dueAt,
+                          @Schema(description = "Data asked for when claiming") List<ExtraField> extraFields) {
         static TaskDto of(Task t, Instant now) {
             return new TaskDto(t.getSlug(), t.getName(), t.getDescription(), t.getInterval().toSeconds(),
                     t.getBasePoints(), t.getCap(), t.currentPoints(now), t.maxPoints(), t.getLastDoneAt(),
                     "/t/" + t.getSlug(), t.getCurve(), t.getDeadTime().toSeconds(), t.getSteepness(),
-                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.dueAt());
+                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.dueAt(), t.getExtraFields());
         }
     }
 
@@ -65,12 +68,13 @@ public class ApiController {
                                    + "/t/{slug}/done/{completionId}") long completionId,
                            @Schema(description = "Whole pot, before splitting") int potTotal,
                            @Schema(description = "Everyone credited, claimer first") List<ParticipantDto> participants,
-                           @Schema(description = "When the task can be claimed again") Instant claimableAt) {
+                           @Schema(description = "When the task can be claimed again") Instant claimableAt,
+                           @Schema(description = "Extra field values recorded, normalised") Map<String, String> data) {
         static ClaimDto of(TaskService.ClaimResult r) {
             return new ClaimDto(r.task().getSlug(), r.who(), r.points(), r.completion().getId(), r.pot(),
                     r.participants().stream().map(c -> new ParticipantDto(c.getUserSub(), c.getUserName(),
                             c.getPoints(), c.isClaimer())).toList(),
-                    r.task().claimableAt());
+                    r.task().claimableAt(), r.completion().getData());
         }
     }
 

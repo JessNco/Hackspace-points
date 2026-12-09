@@ -86,6 +86,8 @@ public class UiController {
         model.addAttribute("history", raw);
         model.addAttribute("rows", HistoryRow.of(raw, c -> service.extraDataLines(t, c), 20));
         model.addAttribute("coClaimerOptions", service.coClaimerOptions(auth));
+        model.addAttribute("extraFields", t.getExtraFields());
+        model.addAttribute("today", now.atZone(zone.get()).toLocalDate().toString());
         model.addAttribute("createdAgo", TaskView.ago(t.getCreatedAt(), now));
         model.addAttribute("canClaim", perms.contains(Perm.CLAIM));
         model.addAttribute("canManage", perms.contains(Perm.MANAGE));
@@ -103,10 +105,18 @@ public class UiController {
     @PostMapping("/t/{slug}/done")
     String claim(@PathVariable String slug,
                  @RequestParam(name = "coClaimers", required = false) java.util.List<String> coClaimers,
+                 @RequestParam java.util.Map<String, String> params,
                  Authentication auth, RedirectAttributes flash) {
+        // extra field inputs are named "data.<key>"
+        java.util.Map<String, String> data = new java.util.LinkedHashMap<>();
+        params.forEach((k, v) -> {
+            if (k.startsWith("data.")) {
+                data.put(k.substring(5), v);
+            }
+        });
         TaskService.ClaimResult r;
         try {
-            r = service.claim(auth, slug, new ClaimRequest(coClaimers, java.util.Map.of()));
+            r = service.claim(auth, slug, new ClaimRequest(coClaimers, data));
         } catch (NotClaimableException e) {
             Instant now = service.now();
             flash.addFlashAttribute("claimMessage", "Too soon: this was only just done. It can be claimed again in "

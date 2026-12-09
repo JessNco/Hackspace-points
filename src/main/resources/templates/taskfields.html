@@ -39,6 +39,15 @@
             </div>
         </div>
     </fieldset>
+    <fieldset class="ramp">
+        <legend>Extra data when claiming (optional)</legend>
+        <label>One field per line, as <code>Label: type</code>. Types: <code>date</code>, <code>number</code>,
+            <code>text</code>, <code>choice(a|b|c)</code>. Add <code>required</code> to insist, and <code>due</code> on
+            one date to make it set the next due time.<br>
+            <textarea th:field="*{fieldsSpec}" rows="3" class="wide"
+                      placeholder="Use by: date required due&#10;Brand: choice(Tesco|Lidl|Other)"></textarea></label>
+        <div class="err" th:if="${#fields.hasErrors('fieldsSpecValid')}" th:text="${form.fieldsError}">error</div>
+    </fieldset>
 </th:block>
 </body>
 </html>

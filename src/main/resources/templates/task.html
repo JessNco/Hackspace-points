@@ -15,12 +15,27 @@
         <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${rows[0].userName}">alice</b>
             <span th:text="${T(space.hackspace.points.web.TaskView).ago(rows[0].doneAt, now)}">2 days ago</span></p>
         <p th:if="${#lists.isEmpty(history)}" th:text="|Added ${createdAgo}, never done|">never done</p>
+        <p class="extra-data" th:if="${!#lists.isEmpty(rows) and !#lists.isEmpty(rows[0].extra)}">
+            <span th:each="line : ${rows[0].extra}" th:text="${line}">Use by: 12 Dec</span></p>
 
         <!-- claim block (stream A) -->
         <div class="claim-block">
             <div class="claim-msg" th:if="${claimMessage}" th:text="${claimMessage}" role="alert">Too soon</div>
             <form th:if="${canClaim and task.claimable}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}"
                   class="claim-form">
+                <div class="claim-fields" th:if="${!#lists.isEmpty(extraFields)}">
+                    <label th:each="f : ${extraFields}">
+                        <span th:text="${f.label} + (${f.required} ? '' : ' (optional)')">Use by</span><br>
+                        <input th:if="${f.type.name() == 'DATE'}" type="date" th:name="|data.${f.key}|" th:required="${f.required}" th:min="${f.drivesDue ? today : null}">
+                        <input th:if="${f.type.name() == 'NUMBER'}" type="number" step="any" th:name="|data.${f.key}|" th:required="${f.required}">
+                        <input th:if="${f.type.name() == 'TEXT'}" type="text" maxlength="200" th:name="|data.${f.key}|" th:required="${f.required}">
+                        <select th:if="${f.type.name() == 'CHOICE'}" th:name="|data.${f.key}|" th:required="${f.required}">
+                            <option value="" th:text="${f.required} ? 'Choose…' : '—'">—</option>
+                            <option th:each="o : ${f.choices}" th:value="${o}" th:text="${o}">a</option>
+                        </select>
+                        <small class="mut" th:if="${f.drivesDue}">sets when this is next due</small>
+                    </label>
+                </div>
                 <details class="claim-with" th:if="${!#lists.isEmpty(coClaimerOptions)}">
                     <summary>Did it with someone? (points are shared)</summary>
                     <div class="claim-with-list">
