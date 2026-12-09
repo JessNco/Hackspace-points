@@ -9,7 +9,8 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface CompletionRepository extends JpaRepository<Completion, Long> {
 
-    List<Completion> findByTaskOrderByDoneAtDesc(Task task, Pageable page);
+    /** Newest first; rows of one joint claim share doneAt, so id breaks the tie (stable order on every database). */
+    List<Completion> findByTaskOrderByDoneAtDescIdAsc(Task task, Pageable page);
 
     List<Completion> findByClaimGroupIdOrderByIdAsc(String claimGroupId);
 
@@ -18,7 +19,7 @@ public interface CompletionRepository extends JpaRepository<Completion, Long> {
     /** The latest completion of a task strictly before an instant. */
     Completion findFirstByTaskAndDoneAtBeforeOrderByDoneAtDesc(Task task, Instant before);
 
-    @Query("select c from Completion c join fetch c.task t where t.archived = false order by c.doneAt desc")
+    @Query("select c from Completion c join fetch c.task t where t.archived = false order by c.doneAt desc, c.id asc")
     List<Completion> recent(Pageable page);
 
     @Query("""
