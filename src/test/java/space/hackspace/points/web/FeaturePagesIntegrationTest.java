@@ -29,6 +29,7 @@ import space.hackspace.points.domain.Completion;
 import space.hackspace.points.domain.CompletionRepository;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.domain.TaskRepository;
+import space.hackspace.points.ical.ICalParser;
 import space.hackspace.points.qr.QrDecode;
 
 /** Stream D pages and API additions with public-read on (the default). */
@@ -144,5 +145,27 @@ class FeaturePagesIntegrationTest {
                 .contains("--cols:2;--rows:2;--qr:65.0mm");
         int start = one.indexOf("<svg xmlns"), end = one.indexOf("</svg>", start) + 6;
         assertThat(QrDecode.decode(one.substring(start, end))).isEqualTo("http://localhost/t/" + b.getSlug());
+    }
+
+    // ---------------------------------------------------------------- D4 iCal
+
+    @Test
+    void calendarFeedIsPublicAndParses() throws Exception {
+        Task t = task("Calendar, task; one");
+        String ics = mvc.perform(get("/calendar.ics").header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "points.example.net"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("text/calendar")))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        ICalParser.Component cal = ICalParser.parse(ics);
+        ICalParser.Component ev = cal.children().stream()
+                .filter(c -> ("due-" + t.getSlug() + "@points.example.net").equals(c.get("UID")))
+                .findFirst().orElseThrow();
+        assertThat(ICalParser.unescape(ev.get("SUMMARY"))).isEqualTo("Due: Calendar, task; one (10 pts)");
+        // created 400 days ago with a 1-day interval: due 399 days ago
+        assertThat(ev.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(
+                NOW.minus(Duration.ofDays(399))));
+        assertThat(ev.get("DTSTAMP")).isEqualTo("20260601T120000Z");
+        assertThat(ev.get("URL")).isEqualTo("https://points.example.net/t/" + t.getSlug());
     }
 }
