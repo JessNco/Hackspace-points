@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments :: head('Hackspace Points', true)}"></head>
-<body>
+<body hx-boost="true">
 <header th:replace="~{fragments :: header}"></header>
 <main>
     <div th:replace="~{fragments :: flash}"></div>
     <div class="grid">
-        <section>
+        <section id="task-list" th:fragment="taskList"
+                 th:hx-get="@{/fragments/tasks}" hx-trigger="every 20s" hx-swap="outerHTML">
             <div class="card" th:each="t : ${tasks}">
                 <div class="task">
                     <div class="grow">
@@ -22,7 +23,8 @@
                 <a th:if="${canCreate}" th:href="@{/new}">Add one</a>
             </div>
         </section>
-        <aside>
+        <aside id="leaderboards" th:fragment="leaderboards"
+               th:hx-get="@{/fragments/leaderboards}" hx-trigger="every 20s" hx-swap="outerHTML">
             <div class="card"><h3>🏆 Last 30 days</h3>
                 <table>
                     <tr th:each="r, i : ${month}"><td th:text="${i.count}">1</td><td th:text="${r.userName}">alice</td><td class="r" th:text="${r.total}">10</td></tr>

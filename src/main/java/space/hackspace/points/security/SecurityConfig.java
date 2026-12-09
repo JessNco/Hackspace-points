@@ -36,6 +36,7 @@ import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.util.StringUtils;
 
 @Configuration
@@ -126,12 +127,23 @@ public class SecurityConfig {
 
         http.authorizeHttpRequests(a -> {
                     a.requestMatchers("/css/**", "/js/**", "/favicon.ico", "/error", "/actuator/health").permitAll();
+                    // PWA: manifest, icons, service worker, offline page (static, no user data)
+                    a.requestMatchers("/manifest.webmanifest", "/sw.js", "/icons/**", "/offline.html")
+                            .permitAll();
                     if (props.publicRead()) {
                         a.requestMatchers(HttpMethod.GET, "/", "/t/*").permitAll();
+                        // htmx polling fragments of those same pages
+                        a.requestMatchers(HttpMethod.GET, "/fragments/tasks", "/fragments/leaderboards",
+                                "/fragments/task/*/points").permitAll();
                     }
                     a.anyRequest().authenticated();
                 })
                 .oauth2Login(o -> o.userInfoEndpoint(u -> u.oidcUserService(oidcUserService)))
+                // htmx requests get HX-Redirect instead of a login page swapped into a fragment
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint(HtmxSecurityHandlers.entryPoint(
+                                new LoginUrlAuthenticationEntryPoint("/oauth2/authorization/" + REGISTRATION_ID)))
+                        .accessDeniedHandler(HtmxSecurityHandlers.accessDeniedHandler()))
                 .logout(l -> l.logoutSuccessHandler(logout));
         return http.build();
     }

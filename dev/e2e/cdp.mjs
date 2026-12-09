@@ -1,4 +1,6 @@
 // Minimal Chrome DevTools Protocol driver for headless Chromium (Node 20 + --experimental-websocket).
+// Env switches: JS=off disables page scripts (CDP Emulation.setScriptExecutionDisabled; DevTools evals still run),
+// THEME=dark|light emulates prefers-color-scheme.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,11 +44,15 @@ class Browser {
     this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     return new Promise((res, rej) => this.pending.set(id, { res, rej }));
   }
-  once(method, timeout = 15000) {
+  once(method, timeout = 15000, filter = () => true) {
+    return this.onceAny([method], timeout, filter).then(m => m.params);
+  }
+  /** First event of any of the given methods (for this page session); the listener is always removed. */
+  onceAny(methods, timeout = 15000, filter = () => true) {
     return new Promise((res, rej) => {
-      const t = setTimeout(() => { this.listeners = this.listeners.filter(x => x !== l); rej(new Error('timeout ' + method)); }, timeout);
-      const l = m => { if (m.method === method && m.sessionId === this.session) {
-        clearTimeout(t); this.listeners = this.listeners.filter(x => x !== l); res(m.params); } };
+      const t = setTimeout(() => { this.listeners = this.listeners.filter(x => x !== l); rej(new Error('timeout ' + methods.join('|'))); }, timeout);
+      const l = m => { if (methods.includes(m.method) && m.sessionId === this.session && filter(m)) {
+        clearTimeout(t); this.listeners = this.listeners.filter(x => x !== l); res(m); } };
       this.listeners.push(l);
     });
   }
@@ -55,6 +61,15 @@ class Browser {
     ({ sessionId: this.session } = await this.send('Target.attachToTarget', { targetId, flatten: true }, null));
     await this.send('Page.enable'); await this.send('Runtime.enable');
     await this.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    this.jsOff = process.env.JS === 'off';
+    if (this.jsOff) await this.send('Emulation.setScriptExecutionDisabled', { value: true });
+    if (process.env.THEME) {
+      await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: process.env.THEME }] });
+    }
+    // htmx swaps <body> without a load event: report whole-page swaps through a binding. Inert with JS=off.
+    await this.send('Runtime.addBinding', { name: '__hpBodySwapped' });
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source:
+      `document.addEventListener('htmx:afterSettle', e => { if (e.detail.target === document.body) __hpBodySwapped('1'); });` });
     this.dialogs = [];
     this.listeners.push(m => {
       if (m.method === 'Page.javascriptDialogOpening' && m.sessionId === this.session) {
@@ -73,11 +88,18 @@ class Browser {
     if (r.exceptionDetails) throw new Error('eval failed: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
     return r.result.value;
   }
-  /** Run an action that triggers a navigation (click/submit) and wait for the new page. */
+  /**
+   * Run an action that triggers a navigation (click/submit) and wait for the new page: either a real page load
+   * (no JS, login redirects, HX-Redirect) or an htmx swap of the whole body (boosted links/forms, hx-target=body).
+   */
   async navAction(expr) {
-    const loaded = this.once('Page.loadEventFired');
+    const done = this.onceAny(['Page.loadEventFired', 'Runtime.bindingCalled'], 15000,
+      m => m.method !== 'Runtime.bindingCalled' || m.params.name === '__hpBodySwapped');
+    done.catch(() => {});
     await this.eval(expr);
-    await loaded; await sleep(200);
+    const ev = await done;
+    this.lastNav = ev.method === 'Page.loadEventFired' ? 'load' : 'swap';
+    await sleep(200);
   }
   url() { return this.eval('location.href'); }
   text() { return this.eval('document.body.innerText'); }
