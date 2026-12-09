@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Stream A's task form fields (curve, dead time, ...). Inserted into fragments :: taskForm inside its th:object. -->
+<th:block th:fragment="rampFields">
+    <fieldset class="ramp">
+        <legend>How the points grow</legend>
+        <div class="ramp-grid">
+            <div class="ramp-inputs">
+                <label>Curve<br>
+                    <select th:field="*{curve}">
+                        <option th:each="c : ${curves}" th:value="${c}" th:text="${c.label}">Logistic</option>
+                    </select></label>
+                <label>Dead time (no points, no claims, after each claim)<br>
+                    <span class="row">
+                        <input th:field="*{deadTimeAmount}" type="number" min="0" step="any" style="width:8em"
+                               placeholder="auto">
+                        <select th:field="*{deadTimeUnit}">
+                            <option th:each="u : ${deadUnits}" th:value="${u}" th:text="${#strings.toLowerCase(u)}">minutes</option>
+                        </select>
+                    </span>
+                    <span class="mut">Blank = about 12% of the interval. At least a minute is always enforced.</span>
+                </label>
+                <div class="err" th:if="${#fields.hasErrors('deadTimeAmount')}" th:errors="*{deadTimeAmount}"></div>
+                <div class="err" th:if="${#fields.hasErrors('deadTimeValid')}" th:errors="*{deadTimeValid}"></div>
+                <details class="ramp-advanced">
+                    <summary>Fine tuning</summary>
+                    <label>Logistic steepness (higher = sharper S around the due time)<br>
+                        <input th:field="*{steepness}" type="number" min="0.5" max="50" step="any" placeholder="6"></label>
+                    <div class="err" th:if="${#fields.hasErrors('steepness')}" th:errors="*{steepness}"></div>
+                    <label>Exponential start multiplier (the jump when dead time ends)<br>
+                        <input th:field="*{startMultiplier}" type="number" min="0.01" max="100" step="any" placeholder="1"></label>
+                    <div class="err" th:if="${#fields.hasErrors('startMultiplier')}" th:errors="*{startMultiplier}"></div>
+                </details>
+            </div>
+            <div class="ramp-preview" id="curve-preview" th:if="${formCurve != null}">
+                <figure th:replace="~{curve :: svg(${formCurve})}"></figure>
+                <span class="mut">Preview of the values as loaded; it updates when you save.</span>
+            </div>
+        </div>
+    </fieldset>
+</th:block>
+</body>
+</html>

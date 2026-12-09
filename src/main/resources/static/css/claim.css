@@ -1,0 +1,47 @@
+/* Stream A: claim mechanics (curve preview, dead time, celebration, joint claims, extra data).
+   Uses the theme variables from app.css, so light and dark both work. */
+:root {
+  --curve-line: var(--acc); --curve-fill: rgba(180, 83, 9, .12); --curve-dead: rgba(95, 102, 114, .14);
+  --warn-bg: #fff4e0; --warn-line: #d97706;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --curve-fill: rgba(255, 176, 0, .14); --curve-dead: rgba(139, 145, 154, .16);
+    --warn-bg: #3a2e14; --warn-line: #ffb000;
+  }
+}
+:root[data-theme="dark"] {
+  --curve-fill: rgba(255, 176, 0, .14); --curve-dead: rgba(139, 145, 154, .16);
+  --warn-bg: #3a2e14; --warn-line: #ffb000;
+}
+
+/* ---- curve preview */
+figure.curve { margin: 8px auto; max-width: 420px }
+figure.curve svg { width: 100%; height: auto; display: block; overflow: visible }
+figure.curve figcaption { margin-top: 4px }
+.curve-line { fill: none; stroke: var(--curve-line); stroke-width: 2.5; stroke-linejoin: round }
+.curve-area { fill: var(--curve-fill); stroke: none }
+.curve-dead { fill: var(--curve-dead) }
+.curve-axis { stroke: var(--mut); stroke-width: 1 }
+.curve-guide { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3 }
+.curve-label { fill: var(--mut); font: 11px system-ui, sans-serif }
+.curve-now { fill: var(--ok); stroke: var(--card); stroke-width: 2 }
+.curve-now-label { fill: var(--fg); font-weight: 600 }
+details.curve-details { margin-top: 12px; text-align: left }
+details.curve-details summary { cursor: pointer; color: var(--mut); text-align: center }
+
+/* ---- task form: curve fields */
+fieldset.ramp { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 }
+fieldset.ramp legend { padding: 0 6px; font-weight: 600 }
+.ramp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start }
+@media (max-width: 760px) { .ramp-grid { grid-template-columns: 1fr } }
+.ramp-inputs { display: grid; gap: 10px }
+.ramp-advanced summary { cursor: pointer; color: var(--mut) }
+.ramp-advanced label { display: block; margin-top: 8px }
+
+/* ---- claim block */
+.claim-block { margin: 12px 0 }
+.claim-msg { background: var(--warn-bg); border-left: 4px solid var(--warn-line); padding: 10px 14px; border-radius: 6px;
+             margin: 0 auto 12px; max-width: 520px; text-align: left }
+button:disabled, button.claim-wait { background: var(--track); color: var(--mut); cursor: not-allowed }
+.claim-countdown { margin-top: 6px }

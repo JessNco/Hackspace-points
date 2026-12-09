@@ -2,6 +2,7 @@ package space.hackspace.points.service;
 
 import java.time.Duration;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -10,6 +11,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+import space.hackspace.points.domain.Curve;
 
 /** Create/edit input, shared by the HTML form and the JSON API. */
 public class TaskForm {
@@ -20,6 +25,21 @@ public class TaskForm {
         final Duration length;
 
         Unit(Duration length) {
+            this.length = length;
+        }
+
+        public Duration length() {
+            return length;
+        }
+    }
+
+    /** Units for dead time on the HTML form. */
+    public enum DeadUnit {
+        MINUTES(Duration.ofMinutes(1)), HOURS(Duration.ofHours(1)), DAYS(Duration.ofDays(1));
+
+        final Duration length;
+
+        DeadUnit(Duration length) {
             this.length = length;
         }
     }
@@ -37,8 +57,42 @@ public class TaskForm {
     @NotNull @DecimalMin("1") @DecimalMax("100")
     private Double cap = 3.0;
 
+    // Curve fields: null means "default" on create and "unchanged" on update, so old-shape requests keep working.
+    private Curve curve;
+    /** Dead time in seconds (API). Takes precedence over amount + unit. */
+    @Min(0)
+    private Long deadTimeSeconds;
+    /** Dead time on the HTML form; blank = automatic (about 12% of the interval) for new tasks. */
+    @DecimalMin("0") @DecimalMax("100000")
+    private Double deadTimeAmount;
+    private DeadUnit deadTimeUnit = DeadUnit.MINUTES;
+    @DecimalMin("0.5") @DecimalMax("50")
+    private Double steepness;
+    @DecimalMin("0.01") @DecimalMax("100")
+    private Double startMultiplier;
+
     public Duration interval() {
         return Duration.ofSeconds(Math.round(amount * unit.length.toSeconds()));
+    }
+
+    /** The dead time asked for, or null if the request didn't say. */
+    public Duration deadTime() {
+        if (deadTimeSeconds != null) {
+            return Duration.ofSeconds(deadTimeSeconds);
+        }
+        if (deadTimeAmount != null) {
+            DeadUnit u = deadTimeUnit == null ? DeadUnit.MINUTES : deadTimeUnit;
+            return Duration.ofSeconds(Math.round(deadTimeAmount * u.length.toSeconds()));
+        }
+        return null;
+    }
+
+    /** Dead time may not be longer than the interval. */
+    @JsonIgnore
+    @AssertTrue(message = "Dead time can't be longer than the interval")
+    public boolean isDeadTimeValid() {
+        Duration d = deadTime();
+        return d == null || amount == null || unit == null || amount <= 0 || d.compareTo(interval()) <= 0;
     }
 
     public static TaskForm from(space.hackspace.points.domain.Task t) {
@@ -57,6 +111,19 @@ public class TaskForm {
         }
         f.basePoints = t.getBasePoints();
         f.cap = t.getCap();
+        f.curve = t.getCurve();
+        long dead = t.getDeadTime().toSeconds();
+        f.deadTimeUnit = DeadUnit.MINUTES;
+        f.deadTimeAmount = Math.round(dead / 60.0 * 100) / 100.0;
+        for (DeadUnit u : new DeadUnit[]{DeadUnit.DAYS, DeadUnit.HOURS}) {
+            if (dead > 0 && dead % u.length.toSeconds() == 0) {
+                f.deadTimeUnit = u;
+                f.deadTimeAmount = (double) (dead / u.length.toSeconds());
+                break;
+            }
+        }
+        f.steepness = t.getSteepness();
+        f.startMultiplier = t.getStartMultiplier();
         return f;
     }
 
@@ -72,4 +139,16 @@ public class TaskForm {
     public void setBasePoints(Integer basePoints) { this.basePoints = basePoints; }
     public Double getCap() { return cap; }
     public void setCap(Double cap) { this.cap = cap; }
+    public Curve getCurve() { return curve; }
+    public void setCurve(Curve curve) { this.curve = curve; }
+    public Long getDeadTimeSeconds() { return deadTimeSeconds; }
+    public void setDeadTimeSeconds(Long deadTimeSeconds) { this.deadTimeSeconds = deadTimeSeconds; }
+    public Double getDeadTimeAmount() { return deadTimeAmount; }
+    public void setDeadTimeAmount(Double deadTimeAmount) { this.deadTimeAmount = deadTimeAmount; }
+    public DeadUnit getDeadTimeUnit() { return deadTimeUnit; }
+    public void setDeadTimeUnit(DeadUnit deadTimeUnit) { this.deadTimeUnit = deadTimeUnit; }
+    public Double getSteepness() { return steepness; }
+    public void setSteepness(Double steepness) { this.steepness = steepness; }
+    public Double getStartMultiplier() { return startMultiplier; }
+    public void setStartMultiplier(Double startMultiplier) { this.startMultiplier = startMultiplier; }
 }

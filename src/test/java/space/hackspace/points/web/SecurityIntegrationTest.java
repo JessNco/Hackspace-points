@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
@@ -121,8 +122,10 @@ class SecurityIntegrationTest {
         assertThat(done.get(0).getUserSub()).isEqualTo("alice-sub");
         assertThat(done.get(0).getPoints()).isEqualTo(10);
 
-        // immediately claiming again earns nothing: the timer was reset
-        mvc.perform(post("/t/" + t.getSlug() + "/done").with(browser("bob", Perm.CLAIM)).with(csrf()));
+        // immediately claiming again is refused (dead time) with a friendly message, and earns nothing
+        mvc.perform(post("/t/" + t.getSlug() + "/done").with(browser("bob", Perm.CLAIM)).with(csrf()))
+                .andExpect(redirectedUrl("/t/" + t.getSlug()))
+                .andExpect(flash().attribute("claimMessage", containsString("Too soon")));
         assertThat(completions.findAll().stream().filter(c -> c.getTask().getId().equals(t.getId()))
                 .mapToInt(c -> c.getPoints()).sum()).isEqualTo(10);
     }

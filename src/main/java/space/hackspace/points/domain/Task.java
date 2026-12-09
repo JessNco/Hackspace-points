@@ -5,6 +5,8 @@ import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -14,6 +16,9 @@ import jakarta.persistence.Version;
 @Entity
 @Table(name = "task")
 public class Task {
+
+    /** Server-side floor on dead time, whatever the task says: guards against double presses. */
+    public static final Duration MIN_DEAD_TIME = Duration.ofMinutes(1);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -50,6 +55,22 @@ public class Task {
     @Column(nullable = false)
     private boolean archived;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private Curve curve = Curve.LINEAR;
+
+    /** No points and no claims for this long after a claim (at least {@link #MIN_DEAD_TIME} is always enforced). */
+    @Column(nullable = false)
+    private long deadTimeSeconds;
+
+    /** Logistic steepness k. */
+    @Column(nullable = false)
+    private double steepness = Points.DEFAULT_STEEPNESS;
+
+    /** Exponential: multiplier right when dead time ends. */
+    @Column(nullable = false)
+    private double startMultiplier = Points.DEFAULT_START_MULTIPLIER;
+
     /** Keycloak UMA resource id, when running in UMA mode. */
     @Column(length = 64)
     private String umaResourceId;
@@ -77,8 +98,35 @@ public class Task {
         this.cap = cap;
     }
 
+    /** Curve shape and dead time. The constructor leaves a task LINEAR with no dead time. */
+    public void configureRamp(Curve curve, Duration deadTime, double steepness, double startMultiplier) {
+        this.curve = curve;
+        this.deadTimeSeconds = Math.max(0, deadTime.toSeconds());
+        this.steepness = steepness;
+        this.startMultiplier = startMultiplier;
+    }
+
+    public Points.Ramp ramp() {
+        return new Points.Ramp(curve, getInterval(), getDeadTime(), cap, steepness, startMultiplier);
+    }
+
+    /** End of dead time: the earliest instant the task can be claimed again. */
+    public Instant claimableAt() {
+        Duration gate = getDeadTime().compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : getDeadTime();
+        return lastDoneAt.plus(gate);
+    }
+
+    public boolean isClaimable(Instant now) {
+        return !now.isBefore(claimableAt());
+    }
+
+    /** When the task is due (worth exactly its base points on the standard curves). */
+    public Instant dueAt() {
+        return lastDoneAt.plus(getInterval());
+    }
+
     public int currentPoints(Instant now) {
-        return Points.current(basePoints, Duration.ofSeconds(intervalSeconds), lastDoneAt, now, cap);
+        return isClaimable(now) ? ramp().points(basePoints, Duration.between(lastDoneAt, now)) : 0;
     }
 
     public double dueRatio(Instant now) {
@@ -108,6 +156,10 @@ public class Task {
     public Instant getCreatedAt() { return createdAt; }
     public String getCreatedBy() { return createdBy; }
     public boolean isArchived() { return archived; }
+    public Curve getCurve() { return curve; }
+    public Duration getDeadTime() { return Duration.ofSeconds(deadTimeSeconds); }
+    public double getSteepness() { return steepness; }
+    public double getStartMultiplier() { return startMultiplier; }
     public String getUmaResourceId() { return umaResourceId; }
     public void setUmaResourceId(String umaResourceId) { this.umaResourceId = umaResourceId; }
 }

@@ -127,7 +127,7 @@ public class SecurityConfig {
         http.authorizeHttpRequests(a -> {
                     a.requestMatchers("/css/**", "/js/**", "/favicon.ico", "/error", "/actuator/health").permitAll();
                     if (props.publicRead()) {
-                        a.requestMatchers(HttpMethod.GET, "/", "/t/*").permitAll();
+                        a.requestMatchers(HttpMethod.GET, "/", "/t/*", "/fragments/curve").permitAll();
                     }
                     a.anyRequest().authenticated();
                 })

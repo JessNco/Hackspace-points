@@ -19,6 +19,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
 import space.hackspace.points.security.Perm;
+import space.hackspace.points.service.LocalZone;
+import space.hackspace.points.service.NotClaimableException;
 import space.hackspace.points.service.TaskForm;
 import space.hackspace.points.service.TaskService;
 
@@ -26,9 +28,21 @@ import space.hackspace.points.service.TaskService;
 public class UiController {
 
     private final TaskService service;
+    private final LocalZone zone;
 
-    public UiController(TaskService service) {
+    public UiController(TaskService service, LocalZone zone) {
         this.service = service;
+        this.zone = zone;
+    }
+
+    @ModelAttribute("curves")
+    space.hackspace.points.domain.Curve[] curves() {
+        return space.hackspace.points.domain.Curve.values();
+    }
+
+    @ModelAttribute("deadUnits")
+    TaskForm.DeadUnit[] deadUnits() {
+        return TaskForm.DeadUnit.values();
     }
 
     @ModelAttribute("units")
@@ -40,7 +54,7 @@ public class UiController {
     String index(Model model, Authentication auth) {
         Instant now = service.now();
         model.addAttribute("now", now);
-        model.addAttribute("tasks", service.listByPoints().stream().map(t -> TaskView.of(t, now)).toList());
+        model.addAttribute("tasks", service.listByPoints().stream().map(t -> TaskView.of(t, now, zone.get())).toList());
         model.addAttribute("month", service.leaderboard(Duration.ofDays(30)));
         model.addAttribute("allTime", service.leaderboard(null));
         model.addAttribute("recent", service.recent(15));
@@ -61,7 +75,10 @@ public class UiController {
         Instant now = service.now();
         Set<Perm> perms = CurrentUser.of(auth) == null ? Set.of() : service.permissionsOn(auth, t);
         model.addAttribute("now", now);
-        model.addAttribute("task", TaskView.of(t, now));
+        model.addAttribute("task", TaskView.of(t, now, zone.get()));
+        model.addAttribute("curve", CurveSvg.of(t.ramp(), t.getBasePoints(),
+                Duration.between(t.getLastDoneAt(), t.claimableAt()), Duration.between(t.getLastDoneAt(), now)));
+        model.addAttribute("formCurve", CurveFragmentController.preview((TaskForm) model.getAttribute("form")));
         model.addAttribute("history", service.history(t, 20));
         model.addAttribute("createdAgo", TaskView.ago(t.getCreatedAt(), now));
         model.addAttribute("canClaim", perms.contains(Perm.CLAIM));
@@ -79,7 +96,16 @@ public class UiController {
 
     @PostMapping("/t/{slug}/done")
     String claim(@PathVariable String slug, Authentication auth, RedirectAttributes flash) {
-        TaskService.ClaimResult r = service.claim(auth, slug);
+        TaskService.ClaimResult r;
+        try {
+            r = service.claim(auth, slug);
+        } catch (NotClaimableException e) {
+            Instant now = service.now();
+            flash.addFlashAttribute("claimMessage", "Too soon: this was only just done. It can be claimed again in "
+                    + TaskView.humanUp(Duration.between(now, e.getClaimableAt())) + " (at "
+                    + TaskView.clockTime(e.getClaimableAt(), now, zone.get()) + ").");
+            return "redirect:/t/" + slug;
+        }
         flash.addFlashAttribute("flash",
                 "Nice one " + r.who() + "! +" + r.points() + (r.points() == 1 ? " point." : " points."));
         return "redirect:/t/" + r.task().getSlug();
@@ -88,15 +114,18 @@ public class UiController {
     @GetMapping("/new")
     String newTask(Model model, Authentication auth) {
         service.canCreateOrThrow(auth);
-        model.addAttribute("form", new TaskForm());
+        TaskForm form = new TaskForm();
+        model.addAttribute("form", form);
+        model.addAttribute("formCurve", CurveFragmentController.preview(form));
         return "new";
     }
 
     @PostMapping("/new")
     String create(@Valid @ModelAttribute("form") TaskForm form, BindingResult errors, Authentication auth,
-                  RedirectAttributes flash) {
+                  Model model, RedirectAttributes flash) {
         if (errors.hasErrors()) {
             service.canCreateOrThrow(auth);
+            model.addAttribute("formCurve", CurveFragmentController.preview(form));
             return "new";
         }
         Task t = service.create(auth, form);

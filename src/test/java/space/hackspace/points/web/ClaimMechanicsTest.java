@@ -1,0 +1,202 @@
+package space.hackspace.points.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.OidcLoginRequestPostProcessor;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+import space.hackspace.points.MutableClock;
+import space.hackspace.points.domain.CompletionRepository;
+import space.hackspace.points.domain.Curve;
+import space.hackspace.points.domain.Task;
+import space.hackspace.points.domain.TaskRepository;
+import space.hackspace.points.security.Perm;
+
+/** Stream A: curves, dead time, celebration, joint claims and extra data, through the real web layer. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class ClaimMechanicsTest {
+
+    @TestConfiguration
+    static class ClockConfig {
+        @Bean
+        @Primary
+        MutableClock testClock() {
+            return new MutableClock(Instant.parse("2026-06-01T12:00:00Z"));
+        }
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired TaskRepository tasks;
+    @Autowired CompletionRepository completions;
+    @Autowired MutableClock clock;
+
+    Task task(String name, Curve curve, Duration dead) {
+        String slug = name.toLowerCase().replaceAll("[^a-z0-9]+", "-") + "-" + UUID.randomUUID().toString().substring(0, 6);
+        Task t = new Task(slug, name, "", Duration.ofDays(1), 10, 3, clock.instant(), "seed");
+        t.configureRamp(curve, dead, 6, 1);
+        return tasks.save(t);
+    }
+
+    static java.util.Collection<GrantedAuthority> grants(Perm... perms) {
+        return Arrays.stream(perms).<GrantedAuthority>map(p -> new SimpleGrantedAuthority(p.authority())).toList();
+    }
+
+    static OidcLoginRequestPostProcessor browser(String user, Perm... perms) {
+        return oidcLogin().idToken(t -> t.subject(user + "-sub").claim("preferred_username", user))
+                .authorities(grants(perms));
+    }
+
+    static JwtRequestPostProcessor bearer(String user, Perm... perms) {
+        return jwt().jwt(j -> j.subject(user + "-sub").claim("preferred_username", user)).authorities(grants(perms));
+    }
+
+    // ---------------------------------------------------------------- A1: curves + dead time
+
+    @Test
+    void taskPageShowsCountdownAndDisabledButtonDuringDeadTime() throws Exception {
+        Task t = task("Resting", Curve.LOGISTIC, Duration.ofHours(3));
+        clock.advance(Duration.ofHours(1));
+        mvc.perform(get("/t/" + t.getSlug()).with(browser("alice", Perm.CLAIM)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("disabled")))
+                .andExpect(content().string(containsString("Available in")))
+                .andExpect(content().string(containsString("2 hours")))
+                .andExpect(content().string(not(containsString("I did it! (+"))))
+                .andExpect(content().string(containsString("<svg")));
+        clock.advance(Duration.ofHours(2));
+        mvc.perform(get("/t/" + t.getSlug()).with(browser("alice", Perm.CLAIM)))
+                .andExpect(content().string(containsString("I did it! (+")))
+                .andExpect(content().string(not(containsString("Available in"))));
+    }
+
+    @Test
+    void apiClaimDuringDeadTimeIs409WithClaimableAt() throws Exception {
+        Task t = task("Api resting", Curve.LINEAR, Duration.ofHours(2));
+        clock.advance(Duration.ofHours(1));
+        mvc.perform(get("/api/v1/tasks/" + t.getSlug()))
+                .andExpect(jsonPath("$.claimable").value(false))
+                .andExpect(jsonPath("$.curve").value("LINEAR"))
+                .andExpect(jsonPath("$.deadTimeSeconds").value(7200))
+                .andExpect(jsonPath("$.currentPoints").value(0));
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.claimableAt").value(clock.instant().plus(Duration.ofHours(1)).toString()));
+        assertThat(completions.findAll().stream().noneMatch(c -> c.getTask().getId().equals(t.getId()))).isTrue();
+        clock.advance(Duration.ofHours(1));
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
+                .andExpect(status().isOk());
+        // straight after a claim, even a task with no dead time refuses for a minute (double presses)
+        Task z = task("No dead time", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofHours(5));
+        mvc.perform(post("/api/v1/tasks/" + z.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
+                .andExpect(status().isOk());
+        clock.advance(Duration.ofSeconds(30));
+        mvc.perform(post("/api/v1/tasks/" + z.getSlug() + "/claim").with(bearer("bob", Perm.CLAIM)))
+                .andExpect(status().isConflict());
+        clock.advance(Duration.ofSeconds(30));
+        mvc.perform(post("/api/v1/tasks/" + z.getSlug() + "/claim").with(bearer("bob", Perm.CLAIM)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void newTasksDefaultToLogisticWithDeadTimeAndOldShapeUpdatesKeepTheCurve() throws Exception {
+        String created = mvc.perform(post("/api/v1/tasks").with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Defaults\",\"amount\":1,\"unit\":\"DAYS\",\"basePoints\":10,\"cap\":3}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.curve").value("LOGISTIC"))
+                .andExpect(jsonPath("$.deadTimeSeconds").value(173 * 60))
+                .andExpect(jsonPath("$.steepness").value(6.0))
+                .andReturn().getResponse().getContentAsString();
+        String slug = created.replaceAll(".*\"slug\":\"([^\"]+)\".*", "$1");
+
+        Task legacy = task("Legacy", Curve.LINEAR, Duration.ZERO);
+        mvc.perform(put("/api/v1/tasks/" + legacy.getSlug()).with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Legacy renamed\",\"amount\":2,\"unit\":\"DAYS\",\"basePoints\":10,\"cap\":3}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.curve").value("LINEAR"))
+                .andExpect(jsonPath("$.deadTimeSeconds").value(0));
+
+        mvc.perform(put("/api/v1/tasks/" + slug).with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Defaults\",\"amount\":1,\"unit\":\"DAYS\",\"basePoints\":10,\"cap\":3,"
+                                + "\"curve\":\"STEP\",\"deadTimeSeconds\":600}"))
+                .andExpect(jsonPath("$.curve").value("STEP"))
+                .andExpect(jsonPath("$.deadTimeSeconds").value(600));
+        mvc.perform(put("/api/v1/tasks/" + slug).with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Defaults\",\"amount\":1,\"unit\":\"DAYS\",\"basePoints\":10,\"cap\":3,"
+                                + "\"deadTimeSeconds\":100000}"))
+                .andExpect(status().isBadRequest()); // dead time longer than the interval
+    }
+
+    @Test
+    void htmlFormSetsCurveAndDeadTime() throws Exception {
+        mvc.perform(post("/new").with(browser("bob", Perm.MANAGE)).with(csrf())
+                        .param("name", "Form curve").param("amount", "2").param("unit", "WEEKS")
+                        .param("basePoints", "20").param("cap", "2")
+                        .param("curve", "EXPONENTIAL").param("deadTimeAmount", "3").param("deadTimeUnit", "DAYS")
+                        .param("startMultiplier", "0.5").param("steepness", ""))
+                .andExpect(status().is3xxRedirection());
+        Task t = tasks.findAll().stream().filter(x -> x.getName().equals("Form curve")).findFirst().orElseThrow();
+        assertThat(t.getCurve()).isEqualTo(Curve.EXPONENTIAL);
+        assertThat(t.getDeadTime()).isEqualTo(Duration.ofDays(3));
+        assertThat(t.getStartMultiplier()).isEqualTo(0.5);
+        assertThat(t.getSteepness()).isEqualTo(6.0);
+
+        mvc.perform(post("/new").with(browser("bob", Perm.MANAGE)).with(csrf())
+                        .param("name", "Too long dead").param("amount", "1").param("unit", "DAYS")
+                        .param("basePoints", "20").param("cap", "2")
+                        .param("deadTimeAmount", "2").param("deadTimeUnit", "DAYS"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("longer than the interval")));
+
+        mvc.perform(get("/new").with(browser("bob", Perm.MANAGE)))
+                .andExpect(content().string(containsString("Logistic (S-curve)")))
+                .andExpect(content().string(containsString("<svg")));
+    }
+
+    @Test
+    void curveFragmentIsPublicAndClampsNonsense() throws Exception {
+        mvc.perform(get("/fragments/curve").param("curve", "STEP").param("amount", "1").param("unit", "DAYS")
+                        .param("basePoints", "10").param("cap", "3"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<svg")))
+                .andExpect(content().string(containsString("Steps (one per interval) curve")))
+                .andExpect(content().string(not(containsString("<html"))));
+        mvc.perform(get("/fragments/curve").param("amount", "-5").param("cap", "1000").param("steepness", "NaN"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<svg")));
+    }
+}

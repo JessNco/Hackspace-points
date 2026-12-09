@@ -9,6 +9,10 @@ import java.util.TreeSet;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,10 +26,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import space.hackspace.points.domain.Curve;
 import space.hackspace.points.domain.LeaderboardEntry;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
 import space.hackspace.points.security.Perm;
+import space.hackspace.points.service.NotClaimableException;
 import space.hackspace.points.service.TaskForm;
 import space.hackspace.points.service.TaskService;
 
@@ -35,11 +41,20 @@ import space.hackspace.points.service.TaskService;
 public class ApiController {
 
     public record TaskDto(String slug, String name, String description, long intervalSeconds, int basePoints,
-                          double cap, int currentPoints, int maxPoints, Instant lastDoneAt, String url) {
+                          double cap, int currentPoints, int maxPoints, Instant lastDoneAt, String url,
+                          @Schema(description = "Ramp shape") Curve curve,
+                          @Schema(description = "Configured dead time after each claim (no points, no claims); "
+                                  + "at least 60 s is always enforced") long deadTimeSeconds,
+                          @Schema(description = "Logistic steepness k") double steepness,
+                          @Schema(description = "Exponential multiplier when dead time ends") double startMultiplier,
+                          @Schema(description = "End of dead time: claims before this get 409") Instant claimableAt,
+                          boolean claimable,
+                          @Schema(description = "When the task is due (worth its base points)") Instant dueAt) {
         static TaskDto of(Task t, Instant now) {
             return new TaskDto(t.getSlug(), t.getName(), t.getDescription(), t.getInterval().toSeconds(),
                     t.getBasePoints(), t.getCap(), t.currentPoints(now), t.maxPoints(), t.getLastDoneAt(),
-                    "/t/" + t.getSlug());
+                    "/t/" + t.getSlug(), t.getCurve(), t.getDeadTime().toSeconds(), t.getSteepness(),
+                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.dueAt());
         }
     }
 
@@ -88,6 +103,15 @@ public class ApiController {
     ClaimDto claim(@PathVariable String slug, Authentication auth) {
         TaskService.ClaimResult r = service.claim(auth, slug);
         return new ClaimDto(r.task().getSlug(), r.who(), r.points());
+    }
+
+    /** Claim during dead time: 409 with the time it becomes claimable. */
+    @ExceptionHandler(NotClaimableException.class)
+    ProblemDetail notClaimable(NotClaimableException e) {
+        ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getReason());
+        p.setTitle("Not claimable yet");
+        p.setProperty("claimableAt", e.getClaimableAt());
+        return p;
     }
 
     @GetMapping("/leaderboard")

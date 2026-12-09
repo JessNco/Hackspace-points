@@ -21,7 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import space.hackspace.points.domain.Completion;
 import space.hackspace.points.domain.CompletionRepository;
+import space.hackspace.points.domain.Curve;
 import space.hackspace.points.domain.LeaderboardEntry;
+import space.hackspace.points.domain.Points;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.domain.TaskRepository;
 import space.hackspace.points.security.CurrentUser;
@@ -110,6 +112,12 @@ public class TaskService {
         checkInterval(form);
         Task t = new Task(uniqueSlug(form.getName()), form.getName(), form.getDescription(), form.interval(),
                 form.getBasePoints(), form.getCap(), now(), CurrentUser.of(auth).sub());
+        // new tasks: logistic with some dead time unless the form says otherwise
+        t.configureRamp(
+                form.getCurve() == null ? Curve.LOGISTIC : form.getCurve(),
+                form.deadTime() == null ? Points.defaultDeadTime(form.interval()) : form.deadTime(),
+                form.getSteepness() == null ? Points.DEFAULT_STEEPNESS : form.getSteepness(),
+                form.getStartMultiplier() == null ? Points.DEFAULT_START_MULTIPLIER : form.getStartMultiplier());
         tasks.save(t);
         registry.created(t);
         return t;
@@ -122,6 +130,13 @@ public class TaskService {
         checkInterval(form);
         // the slug is never touched: printed URLs stay valid after renames
         t.update(form.getName(), form.getDescription(), form.interval(), form.getBasePoints(), form.getCap());
+        // curve fields left out of the request stay as they were
+        t.configureRamp(
+                form.getCurve() == null ? t.getCurve() : form.getCurve(),
+                form.deadTime() != null ? form.deadTime()
+                        : t.getDeadTime().compareTo(form.interval()) > 0 ? form.interval() : t.getDeadTime(),
+                form.getSteepness() == null ? t.getSteepness() : form.getSteepness(),
+                form.getStartMultiplier() == null ? t.getStartMultiplier() : form.getStartMultiplier());
         return t;
     }
 
@@ -149,6 +164,10 @@ public class TaskService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such task");
         }
         Instant now = now();
+        if (!t.isClaimable(now)) {
+            // checked under the lock: of two simultaneous presses exactly one wins, the other lands here
+            throw new NotClaimableException(t.getSlug(), t.claimableAt());
+        }
         int points = t.currentPoints(now);
         completions.save(new Completion(t, who.sub(), who.displayName(), points, now));
         t.markDone(now);
@@ -158,6 +177,9 @@ public class TaskService {
     private static void checkInterval(TaskForm form) {
         if (form.interval().compareTo(Duration.ofMinutes(1)) < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Interval must be at least a minute");
+        }
+        if (!form.isDeadTimeValid()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dead time can't be longer than the interval");
         }
     }
 

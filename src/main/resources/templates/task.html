@@ -16,11 +16,27 @@
             <span th:text="${T(space.hackspace.points.web.TaskView).ago(history[0].doneAt, now)}">2 days ago</span></p>
         <p th:if="${#lists.isEmpty(history)}" th:text="|Added ${createdAgo}, never done|">never done</p>
 
-        <form th:if="${canClaim}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}">
-            <button th:text="|I did it! (+${task.points})|">I did it!</button>
-        </form>
-        <p th:if="${user == null}"><a class="btn" th:href="@{/t/{s}/login(s=${task.slug})}">Log in to claim</a></p>
-        <p th:if="${user != null and !canClaim}" class="mut">You don't have permission to claim this task.</p>
+        <!-- claim block (stream A) -->
+        <div class="claim-block">
+            <div class="claim-msg" th:if="${claimMessage}" th:text="${claimMessage}" role="alert">Too soon</div>
+            <form th:if="${canClaim and task.claimable}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}"
+                  class="claim-form">
+                <button th:text="|I did it! (+${task.points})|">I did it!</button>
+            </form>
+            <th:block th:if="${canClaim and !task.claimable}">
+                <button type="button" disabled class="claim-wait">I did it!</button>
+                <p class="mut claim-countdown">Just done. Available in
+                    <time th:datetime="${task.claimableAt}" th:text="${task.claimableIn}">5 minutes</time>
+                    (at <span th:text="${task.claimableAtText}">14:05</span>).</p>
+            </th:block>
+            <p th:if="${user == null}"><a class="btn" th:href="@{/t/{s}/login(s=${task.slug})}">Log in to claim</a></p>
+            <p th:if="${user != null and !canClaim}" class="mut">You don't have permission to claim this task.</p>
+        </div>
+
+        <details class="curve-details" open>
+            <summary th:text="|${task.curve} · dead time ${task.deadTime}|">Logistic · dead time 1 day</summary>
+            <figure th:replace="~{curve :: svg(${curve})}"></figure>
+        </details>
 
         <p class="mut">Permanent link (print it / QR it):
             <a th:href="@{/t/{s}(s=${task.slug})}" th:text="@{/t/{s}(s=${task.slug})}">/t/bins</a></p>
