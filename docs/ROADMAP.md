@@ -459,6 +459,18 @@ metrics and info gave 401 anonymous, 403 for alice and 200 for carol; health was
 - **Matrix notifier** (as an EventSink plugin).
 - **Celebration customisation** beyond the starter styles: member-uploaded sounds/GIFs, etc.
 
+## P2 designs
+
+Design docs for the P2 items and for the streams' open questions are in [docs/design/](design/README.md). They're
+written against `master` plus the unmerged stream-a…d branches, and reserve Flyway `V40–V89`. Each one ends with
+questions for the humans, each with a recommended answer.
+
+- [Image uploads](design/image-uploads.md): task and proof photos stored in the DB by default, re-encoded server-side with metadata stripped, and proof photos visible to members only.
+- [Sensors SPI](design/sensors-spi.md): HTTP, HMAC and MQTT signals plus a `SensorSource` SPI that can complete a task, restart its cycle or flag it "needed now", with credit-next-human attribution and per-trigger CAS dedupe.
+- [Streaks & badges](design/streaks-badges.md): streaks computed from completions, badge awards materialised per completion for the celebration page, and a new `task.badge` event.
+- [Timer pausing](design/timer-pausing.md): global and per-task pauses through paused-time accounting (`lastDoneAt` never shifts), plus "needed now" and "disable".
+- [Open questions](design/open-questions.md): recommendations on feed tokens, `/qr`, the outbox, MQTT defaults, co-claimer eligibility and kiosk urgency.
+
 ## Parked / open items not yet decided
 
 - **Co-claimer permission gap** (from A4): a co-claimer only has to have made a claim of their own at some point.
