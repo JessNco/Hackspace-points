@@ -45,8 +45,8 @@ public class MetricsSecurityConfig {
                                       org.springframework.core.env.Environment env) throws Exception {
         boolean separatePort = ManagementPortType.get(env) == ManagementPortType.DIFFERENT;
         var mainPortHealth = EndpointRequest.toAdditionalPaths(WebServerNamespace.SERVER, HealthEndpoint.class);
-        // Boot's EndpointRequest caches the application context of the first request it sees, so on a separate
-        // port it can miss management requests (they then fell through to the browser chain: 302 to login).
+        // With a separate port, EndpointRequest.toAnyEndpoint() missed management requests in tests (they fell
+        // through to the browser chain: 302 to login; probably its lazily cached context was the main one).
         // Match the management server directly by its web server namespace instead.
         RequestMatcher actuator = separatePort ? MetricsSecurityConfig::onManagementServer
                 : EndpointRequest.toAnyEndpoint();

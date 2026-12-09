@@ -18,6 +18,8 @@ and optionally Keycloak UMA if you're feeling silly.
 |---|---|
 | `/`, `/t/**`, `/new` (HTML) | OIDC authorization-code login (session + CSRF). `GET /` and `GET /t/<slug>` are public unless `HACKSPACE_PUBLIC_READ=false`. |
 | `/api/v1/**` (JSON) | `Authorization: Bearer <JWT>` from the same issuer. Stateless; session cookies are ignored. |
+| `/metrics` (Prometheus text) | Public when public-read, otherwise bearer JWT. |
+| `/actuator/**` | Only on the management port (`MANAGEMENT_PORT`, loopback by default), no auth. |
 
 Tokens are validated for issuer, signature and expiry, plus audience (`HACKSPACE_REQUIRED_AUDIENCE`,
 default `hackspace-points`; set it empty to skip the audience check).
@@ -90,10 +92,125 @@ Tests: `mvn test` (no IdP needed).
 | `HACKSPACE_AUTHZ_MODE` | `roles` | `roles` or `uma` |
 | `HACKSPACE_PUBLIC_READ` | `true` | Anonymous can view lists/task pages |
 | `HACKSPACE_REQUIRED_AUDIENCE` | `hackspace-points` | Empty disables the audience check |
-| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | e.g. `jdbc:postgresql://db/points` (driver included, but not tested yet) |
+| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | e.g. `jdbc:postgresql://db/points` (tested with Postgres 17) |
 | `BIND_ADDRESS` / `PORT` | `127.0.0.1` / `8080` | Put it behind a TLS reverse proxy for real use |
+| `SESSION_TIMEOUT` | `8h` | HTTP session idle timeout (sessions are stored in the database) |
+| `HACKSPACE_TOKEN_REFRESH_SKEW` | `60s` | UMA mode: refresh the login access token this long before it expires |
+| `MANAGEMENT_PORT` / `MANAGEMENT_ADDRESS` | `9090` / `127.0.0.1` | Actuator (all metrics, health, info). No auth there: keep it internal. `-1` disables it |
+| `HACKSPACE_PLUGIN_DIR` | – | Directory of drop-in `EventSink` jars |
+| `HACKSPACE_EVENTS_SCHEDULER` / `HACKSPACE_EVENTS_SCAN_INTERVAL` | `true` / `30s` | Time-based events (claimable/due/maxed) |
+| `HACKSPACE_EVENTS_LOG` | `false` | Log every event as JSON |
+| `HACKSPACE_MQTT_ENABLED` | `false` | MQTT sink. Also `HACKSPACE_MQTT_URI` (`tcp://localhost:1883`), `_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_TOPIC_PREFIX` (`hackspace/points`), `_QOS` (`1`), `_RETAIN_STATE` (`false`) |
+| `HACKSPACE_EVENTS_WEBHOOKS_<n>_URL` / `_FORMAT` / `_EVENTS` | – / `generic` | Webhooks; format `generic`, `discord` or `slack`; events = comma-separated types (empty = all) |
 
-Schema is managed by Hibernate `ddl-auto=update`. That's fine for a hackspace toy; add Flyway if it gets serious.
+The schema is managed by Flyway (`src/main/resources/db/migration`, plus vendor-specific scripts in `db/vendor/{h2,postgresql}`).
+
+## Running several instances
+
+The backend is stateless, so any instance can serve any request:
+
+- HTTP sessions live in the database (Spring Session JDBC, tables `spring_session*`), including the OAuth2 login
+  tokens (access + refresh). A token refreshed by one instance is written back to the session and used by the others.
+- Point every instance at the same Postgres database, put them behind any load balancer (no sticky sessions needed),
+  and give each its own `MANAGEMENT_PORT` if they share a host.
+- Time-based events are claimed in the database, so each one is emitted by exactly one instance.
+- Per-instance caches (the UMA protection-API token, resource ids) are fine to keep.
+
+## Events and notifications
+
+Events, all with a JSON payload:
+
+| Event | When |
+|---|---|
+| `task.created`, `task.updated`, `task.archived` | the task was added, edited or removed |
+| `task.claimed` | someone claimed it (`participants` with their points, total `points`) |
+| `task.claimable` | dead time is over, so it can be claimed again |
+| `task.due` | the interval has elapsed (points reached the base value) |
+| `task.maxed` | points reached the cap |
+
+```json
+{"id":"…uuid…","type":"task.claimed","occurredAt":"2026-12-09T02:01:49.256Z",
+ "task":{"slug":"empty-the-bins","name":"Empty the bins","url":null,"points":0,"basePoints":15,"maxPoints":45,
+         "dueRatio":0.0,"claimable":false,"claimableAt":"…","lastDoneAt":"…","intervalSeconds":360,"archived":false},
+ "participants":[{"sub":"…","name":"alice","points":15}],"points":15}
+```
+
+`task.url` is set when `hackspace.public-base-url` is configured.
+
+**Delivery.** Events are handed to the sinks *after the database transaction commits*, so nothing is sent for a
+change that rolled back. Each sink has its own background thread and bounded queue: a slow, failing or unreachable
+sink never slows down or breaks a request, and never affects the other sinks. Delivery is **at most once**: an event
+is not retried if a sink fails (webhooks get one immediate retry for I/O errors), and events still queued when the
+process stops are lost. The time-based events come from a scheduler that runs on every instance. Each transition is
+claimed with a compare-and-set `UPDATE` on `task_alert`, so exactly one instance emits it. Tasks are tracked from the
+first scan that sees them, so levels a task had already reached are not announced (no alert flood on first deploy).
+Delivery counts are in the `hackspace_events_delivered_total{sink,result}` metric on the management port.
+
+**Built-in sinks** (all off by default):
+
+- **MQTT** (Eclipse Paho): each event goes to `<prefix>/<event>/<slug>`, e.g. `hackspace/points/claimed/empty-the-bins`
+  (`<event>` without the `task.` prefix), not retained. With `HACKSPACE_MQTT_RETAIN_STATE=true` the task's current
+  state is also published retained to `<prefix>/state/<slug>` (cleared when the task is removed). The sink connects in
+  the background and reconnects by itself; events published while disconnected are dropped.
+- **Webhooks**: `generic` posts the event JSON; `discord` posts `{"content": "alice did **Empty the bins** for 15
+  points"}`; `slack` posts `{"text": …}`. Filter with `events`. In YAML:
+  ```yaml
+  hackspace.events.webhooks:
+    - url: https://discord.com/api/webhooks/…
+      format: discord
+      events: [task.claimed, task.maxed]
+  ```
+- **Log**: every event as JSON at INFO (logger `space.hackspace.points.events`).
+
+### Writing a notification plugin
+
+Implement `space.hackspace.points.spi.EventSink` (it only depends on the classes in `space.hackspace.points.spi`):
+
+```java
+package org.example;
+
+public class MatrixSink implements EventSink {
+    private String room;
+
+    @Override public String name() { return "matrix"; }
+
+    @Override public void start(SinkContext ctx) {          // optional; throwing disables the sink
+        room = ctx.property("hackspace.events.matrix.room"); // or env HACKSPACE_EVENTS_MATRIX_ROOM
+    }
+
+    @Override public void deliver(PointsEvent e) throws Exception {
+        // e.type(), e.task().name(), e.participants(), e.points(), e.json() ...
+        // use timeouts; throwing just logs and drops this event for this sink
+    }
+}
+```
+
+Add `META-INF/services/space.hackspace.points.spi.EventSink` containing `org.example.MatrixSink`, compile against the
+app's classes (e.g. `javac -cp target/classes`, or depend on the app jar with `provided` scope), package it as a jar,
+put it in `HACKSPACE_PLUGIN_DIR` and restart. The log shows `Event sink 'matrix' started`. Plugins need a public no-arg
+constructor and run on their own thread. Inside the app (or a fork), any Spring bean implementing `EventSink` is picked up too.
+
+## Metrics
+
+- **Management port** (`MANAGEMENT_PORT`, default `9090`, bound to `127.0.0.1`): `/actuator/prometheus` has
+  everything (JVM, HTTP, DB pool, Spring Session, event delivery and the task metrics), plus `/actuator/health`,
+  `/actuator/info` and `/actuator/metrics`. There's no auth on that port, so don't expose it publicly.
+- **Public `GET /metrics`** on the main port has **only task-level metrics**. It's anonymous when public-read is on,
+  otherwise it needs a bearer token (`401` without one):
+
+  | Metric | |
+  |---|---|
+  | `hackspace_task_points{task}` | points a claim would earn now |
+  | `hackspace_task_due_ratio{task}` | time since last done ÷ interval (1 = due) |
+  | `hackspace_task_claimable{task}` | 1 if claimable now |
+  | `hackspace_claims_total{task}` | claims of this task |
+  | `hackspace_task_points_awarded_total{task}` | points awarded for this task |
+  | `hackspace_points_awarded_total` | points awarded overall (including removed tasks) |
+
+  The values come from the database (refreshed every 15s), so all instances report the same numbers and they survive
+  restarts. When scraping several instances, aggregate with `max`, not `sum`.
+- Actuator is no longer served on the main port. For load balancers there's a status-only health check at
+  `GET /healthz` on the main port.
 
 ## Roadmap
 
