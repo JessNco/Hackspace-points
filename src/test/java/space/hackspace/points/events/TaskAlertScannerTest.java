@@ -110,8 +110,7 @@ class TaskAlertScannerTest {
         tasks.findByArchivedFalse().forEach(t -> { }); // other tests' tasks may exist; we filter on slug prefix
         List<Task> mine = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
-            mine.add(tasks.save(new Task("alert-" + i + "-" + System.nanoTime(), "Alert " + i, "",
-                    Duration.ofHours(1), 10, 3, clock.instant(), "seed")));
+            mine.add(tasks.save(task("alert-" + i + "-" + System.nanoTime(), Duration.ofMinutes(1))));
         }
         drain();
 
@@ -158,6 +157,35 @@ class TaskAlertScannerTest {
         Task t = new Task(slug, slug, "", Duration.ofHours(1), 10, 3, clock.instant(), "seed");
         t.configureRamp(space.hackspace.points.domain.Curve.LINEAR, deadTime, 6, 1);
         return t;
+    }
+
+    /** No configured dead time: no task.claimable a minute after every claim (the 1-minute floor isn't news). */
+    @Test
+    void noClaimableEventWithoutConfiguredDeadTime() throws Exception {
+        Task t = tasks.save(task("alert-nodead-" + System.nanoTime(), Duration.ZERO));
+        try {
+            noClaimableEventWithoutConfiguredDeadTime(t);
+        } finally {
+            retire(t);
+        }
+    }
+
+    private void noClaimableEventWithoutConfiguredDeadTime(Task t) throws Exception {
+        String slug = t.getSlug();
+        drain();
+        scanner.scanTask(t.getId(), clock.instant()); // first sighting
+        clock.advance(Duration.ofMinutes(5));
+        scanner.scanTask(t.getId(), clock.instant());
+        assertThat(drain()).isEmpty();
+        clock.advance(Duration.ofMinutes(60));
+        scanner.scanTask(t.getId(), clock.instant());
+        assertThat(drain()).containsExactly("task.due " + slug);
+
+        service.claim(new TestingAuthenticationToken("alice", "x", "PERM_CLAIM"), slug);
+        drain();
+        clock.advance(Duration.ofMinutes(2));
+        scanner.scanTask(t.getId(), clock.instant());
+        assertThat(drain()).isEmpty();
     }
 
     /**

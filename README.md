@@ -191,7 +191,7 @@ Events, all with a JSON payload:
 |---|---|
 | `task.created`, `task.updated`, `task.archived` | the task was added, edited or removed |
 | `task.claimed` | someone claimed it (`participants` with their points, total `points`) |
-| `task.claimable` | dead time is over, so it can be claimed again |
+| `task.claimable` | dead time is over, so it can be claimed again (only for tasks with a configured dead time) |
 | `task.due` | the interval has elapsed (points reached the base value) |
 | `task.maxed` | points reached the cap |
 

@@ -29,6 +29,9 @@ import space.hackspace.points.spi.PointsEvent;
  * read and the UPDATE makes it fail, so no stale due/maxed). Only the instance whose UPDATE changes the row emits;
  * the event is published in the same transaction, so it goes out only if the claim commits.
  * <p>
+ * {@code task.claimable} is only announced for tasks with a configured dead time: the one-minute double-press
+ * floor alone is not worth a notification after every claim.
+ * <p>
  * Tasks are tracked from the first scan that sees them: levels already reached at that point are recorded without
  * announcing them (no flood of alerts when this is first deployed).
  */
@@ -71,7 +74,12 @@ public class TaskAlertScanner {
         if (t.dueRatio(now) >= 1) {
             return DUE;
         }
-        return t.isClaimable(now) ? CLAIMABLE : NONE;
+        return announcesClaimable(t) && t.isClaimable(now) ? CLAIMABLE : NONE;
+    }
+
+    /** Only a configured dead time (not the one-minute floor every task has) makes "claimable again" news. */
+    static boolean announcesClaimable(Task t) {
+        return t.getDeadTime().isPositive();
     }
 
     /** One pass over all active tasks. Returns the number of events this instance emitted. */
@@ -117,6 +125,9 @@ public class TaskAlertScanner {
             }
             int count = 0;
             for (int lvl = from + 1; lvl <= target; lvl++) {
+                if (lvl == CLAIMABLE && !announcesClaimable(t)) {
+                    continue;
+                }
                 events.publish(TYPES[lvl], t, List.of(), null);
                 count++;
             }
