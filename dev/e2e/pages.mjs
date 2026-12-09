@@ -47,6 +47,9 @@ const overSlug = (await r.json()).slug;
 console.log(`waiting ${WAIT / 1000}s for tasks to become overdue…`);
 await sleep(WAIT);
 // some season points so the boards have content
+// the tea has a ~6 h default dead time (12% of 2 days); drop it so carol can claim during the run
+r = await api('PUT', '/api/v1/tasks/restock-the-tea', 'bob', { name: 'Restock the tea', amount: 2, unit: 'DAYS', basePoints: 5, cap: 2, deadTimeSeconds: 0 });
+check('seed: bob removes the tea dead time', r.ok, String(r.status));
 r = await api('POST', '/api/v1/tasks/restock-the-tea/claim', 'carol');
 check('seed: carol claims the tea', r.ok, String(r.status));
 r = await api('POST', '/api/v1/tasks/water-the-plants/claim', 'alice');
