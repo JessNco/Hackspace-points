@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Hackspace Points: bars ramping up = points growing the longer a chore is left -->
+  <rect width="512" height="512" rx="112" fill="#1e2127"/>
+  <g fill="#ffb000">
+    <rect x="104" y="304" width="80" height="104" rx="18"/>
+    <rect x="216" y="232" width="80" height="176" rx="18"/>
+    <rect x="328" y="160" width="80" height="248" rx="18"/>
+  </g>
+  <path d="M96 240 C 190 236 250 150 400 96" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round"/>
+  <circle cx="400" cy="96" r="22" fill="#ffffff"/>
+</svg>

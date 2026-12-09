@@ -16,3 +16,24 @@ node --experimental-websocket --no-warnings dev/e2e/scenario.mjs
 
 The scenario removes "Empty the bins" and creates "Clean the 3D printer bed", so reset the database before
 running it again.
+
+Switches (read by `cdp.mjs`, so they work for every script):
+
+- `JS=off`: disable page scripts (CDP `Emulation.setScriptExecutionDisabled`). The app must pass the whole scenario
+  this way too; that is the progressive-enhancement acceptance test. DevTools evaluations still run.
+- `THEME=dark` / `THEME=light`: emulate `prefers-color-scheme` for screenshots.
+- `SHOTS=<name>` (scenario.mjs): write screenshots to `shots/<name>/` so runs don't overwrite each other.
+
+`navAction` waits for either a real page load or an htmx swap of the whole `<body>` (boosted links/forms), so
+the same scenario drives both modes.
+
+```sh
+JS=off SHOTS=js-off node --experimental-websocket --no-warnings dev/e2e/scenario.mjs   # fresh DB + seed first
+SHOTS=js-on         node --experimental-websocket --no-warnings dev/e2e/scenario.mjs   # fresh DB + seed first
+node --experimental-websocket --no-warnings dev/e2e/htmx.mjs   # right after the JS-on scenario, same DB
+```
+
+`htmx.mjs` checks the JS-only behaviour: boosted navigation without a reload, polling that updates points after
+out-of-band API claims (it uses `tok.sh`), claim and delete via htmx, the boosted 403 page, an expired session
+turning into a full-page reload, and the PWA (manifest and installability via CDP, service worker, cache contents,
+offline page). It takes about 1.5 minutes, because it waits for real 20 s polls.

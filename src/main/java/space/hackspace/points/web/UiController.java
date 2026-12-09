@@ -123,6 +123,15 @@ public class UiController {
         return "redirect:/t/" + slug;
     }
 
+    /** No-JS delete confirmation (with JS, hx-confirm asks instead). Only the form on this page POSTs. */
+    @GetMapping("/t/{slug}/delete")
+    String confirmDelete(@PathVariable String slug, Model model, Authentication auth) {
+        service.require(auth, slug, Perm.DELETE);
+        model.addAttribute("task", TaskView.of(service.get(slug), service.now()));
+        model.addAttribute("canCreate", service.canCreate(auth));
+        return "delete";
+    }
+
     @PostMapping("/t/{slug}/delete")
     String delete(@PathVariable String slug, Authentication auth, RedirectAttributes flash) {
         service.archive(auth, slug);

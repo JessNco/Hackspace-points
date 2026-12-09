@@ -26,6 +26,7 @@ and optionally Keycloak UMA if you're feeling silly.
 |---|---|
 | `/`, `/t/**`, `/new` (HTML) | OIDC authorization-code login (session + CSRF). `GET /` and `GET /t/<slug>` are public unless `HACKSPACE_PUBLIC_READ=false`. |
 | `/kiosk`, `/leaderboard`, `/qr`, `/t/<slug>/qr.svg`, `/calendar.ics` | Public with public-read, otherwise login (calendar apps can't log in, so the feed needs public-read). |
+| `/fragments/**` (HTML snippets for htmx polling) | Same as the page they belong to: public with public-read, otherwise login. Never contain claim/edit controls. |
 | `/api/v1/**` (JSON) | `Authorization: Bearer <JWT>` from the same issuer. Stateless; session cookies are ignored. |
 | `/metrics` (Prometheus text) | Public when public-read, otherwise bearer JWT. |
 | `/actuator/**` | Only on the management port (`MANAGEMENT_PORT`, loopback by default), no auth. |
@@ -91,6 +92,38 @@ The dev realm has a fixed secret, plain HTTP and password grants enabled. Don't 
 The app fetches the issuer's discovery document at startup, so start Keycloak first.
 
 Tests: `mvn test` (no IdP needed).
+
+## Frontend: htmx and PWA
+
+The UI is server-rendered Thymeleaf with plain HTML forms and works **completely without JavaScript**. With JS,
+[htmx](https://htmx.org) makes it dynamic:
+
+- `hx-boost` on `<body>`: links and forms load via AJAX and swap the body; the server still answers with
+  POST-redirect-GET, so the no-JS path is the same code. Login/logout opt out (they redirect to the IdP).
+- The front-page task list and leaderboards, and a task's points block, poll their fragment endpoints
+  (`/fragments/tasks`, `/fragments/leaderboards`, `/fragments/task/<slug>/points`) every 20 s. Without JS the
+  front page has a 60 s `<meta refresh>` inside `<noscript>`.
+- Delete asks with `hx-confirm`; without JS, "Remove task" opens a confirmation page (`GET /t/<slug>/delete`)
+  whose form does the POST.
+- CSRF: forms carry `_csrf`; `static/js/app.js` also sends it as `X-CSRF-TOKEN` on htmx requests.
+- Sessions: an htmx request that needs a login (expired session) or fails CSRF gets `HX-Redirect` to the page
+  the user is on (or the boosted link's URL), so the normal full-page login flow runs. A fragment URL is never
+  stored as the post-login target.
+- htmx's history snapshots are off (`historyCacheSize: 0`), so authenticated pages never land in localStorage.
+- Pages that need a real page load are detected automatically: a boosted GET whose response isn't HTML, needs a
+  stylesheet the current page lacks, has an active meta refresh or different `<body>` attributes (e.g. a kiosk or
+  print page, an `.ics` download) becomes a normal navigation instead of a body swap.
+
+htmx is vendored, no CDN: `static/js/htmx.min.js` is **htmx.org 2.0.11** from the npm tarball
+(`https://registry.npmjs.org/htmx.org/-/htmx.org-2.0.11.tgz`, integrity
+`sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==`, verified),
+`dist/htmx.min.js` sha256 `d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717`. Licence alongside.
+
+**Installable (PWA):** `/manifest.webmanifest`, icons in `static/icons/` (SVG; 192/512 PNG, normal and maskable;
+the PNGs were rendered from the SVGs with headless Chromium), and a service worker `/sw.js`. The worker caches
+**static assets only** (`/css`, `/js`, `/icons`, the manifest and `/offline.html`), network-first. Page
+navigations always go to the network, with the offline page as fallback. It never stores pages, `/api/**` or
+`/fragments/**`. Browsers only install over HTTPS (or `localhost`).
 
 ## Configuration
 

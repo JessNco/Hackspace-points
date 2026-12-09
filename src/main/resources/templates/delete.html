@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(|Remove ${task.name}?|, false)}"></head>
+<body hx-boost="true">
+<header th:replace="~{fragments :: header}"></header>
+<main>
+    <!-- No-JS delete confirmation: GET shows this page, only its form POSTs. (With JS, hx-confirm does this.) -->
+    <div class="card center">
+        <h2>Remove <span th:text="${task.name}">Empty the bins</span>?</h2>
+        <p class="mut">The task disappears from the list. Points already earned are kept.</p>
+        <form method="post" th:action="@{/t/{s}/delete(s=${task.slug})}" class="inline">
+            <button class="bad" id="confirm-delete">Yes, remove task</button>
+        </form>
+        <a class="btn" th:href="@{/t/{s}(s=${task.slug})}">Cancel</a>
+    </div>
+</main>
+</body>
+</html>

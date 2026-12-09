@@ -16,7 +16,7 @@ scheduled. **Q** = open question for the humans: make a sensible default, note i
   (Keycloak Authorization Services; hand-rolled client in `security/uma/KeycloakUmaClient`).
 - Points: linear ramp with a cap (`domain/Points.java`). There's no dead time yet.
 - Light/dark themes are done. They follow the OS, with an Auto/Light/Dark toggle in the header (`static/js/theme.js`).
-- Tests: `mvn test` (20 tests, no IdP needed). Browser e2e: `dev/e2e/` (headless Chromium over CDP, 37 checks,
+- Tests: `mvn test` (20 tests at hand-off; 33 on `stream-b`, no IdP needed). Browser e2e: `dev/e2e/` (headless Chromium over CDP, 37 checks at hand-off; 38 on `stream-b`, run with JS on and off, plus 32 htmx/PWA checks in `htmx.mjs`,
   needs the dev Keycloak and the app running with an empty DB). Dev Keycloak: `podman compose -f "$PWD/dev/compose.yaml" up -d`.
 
 ### Gotchas the next session will hit
@@ -120,6 +120,59 @@ answered in the second, but it's clearly wanted.
 - Q: confirm the priority (P1 assumed).
 
 ### Stream B: frontend (owns templates/static)
+
+**B1 + B2: DONE (2026-12-09, branch `stream-b`).** `mvn test` is 33 green (12 new: `HtmxFrontendTest`, `HtmxPrivateReadTest`).
+The e2e scenario passes 38/38 with JS on and with JS off (`JS=off`), and also dark with JS off and with JS on. `dev/e2e/htmx.mjs` passes 32/32 (run in dark mode).
+That covers polling, claim/delete via htmx, the expired-session HX-Redirect, PWA manifest and installability via CDP
+(`Page.getAppManifest` and `Page.getInstallabilityErrors` both empty), SW cache contents, and the offline page.
+What was built, and how it deviates from the plan below:
+- **Claim/edit use `hx-boost`, not `hx-post` with a targeted swap.** The boosted form follows the server's PRG redirect
+  and swaps the body. So A3's celebration redirect (`/t/{slug}/done/{id}`) will show up with no extra htmx work, and
+  `task.html`'s claim block only gained attributes (`hx-disabled-elt`, plus `hx-boost="false"` on "Log in to claim").
+- **Fragments render the page's own `th:fragment`s.** These are `index :: taskList`, `index :: leaderboards` and
+  `task :: points` (wrapper elements added in place), rather than copies in `fragments.html`, so markup can't drift.
+  `task :: points` covers points, bar, status and "last done" only. It deliberately excludes the claim form (A's block)
+  and anything with inputs (a poll would wipe typing). **Open:** the claim button label "I did it! (+N)" isn't polled,
+  so it can lag the big number by up to a poll. At integration, A could move the label into the points block or
+  render it from an OOB swap.
+- **Delete:** the button is now a `method=get` form to `/t/{slug}/delete` (a new confirmation page, `delete.html`)
+  carrying `hx-post` + `hx-confirm` + `hx-target=body`. The old `onsubmit=confirm()` is gone (with no JS it was a blind POST).
+- **Security (`HtmxSecurityHandlers`; `SecurityConfig` +12 lines, additive).** The web chain now has an explicit entry point:
+  htmx requests get `HX-Redirect`, everything else still gets `LoginUrlAuthenticationEntryPoint(/oauth2/authorization/oidc)`.
+  There is also an access-denied handler: a CSRF failure on an htmx request gets `HX-Redirect` to the current page.
+  The saved request is dropped for htmx requests, and redirect targets are same-origin paths only.
+  `/fragments/{tasks,leaderboards,task/*/points}` are permitted only under public-read. The PWA static paths are always permitted.
+- htmx config: `historyCacheSize: 0` + `refreshOnHistoryMiss` (no authenticated HTML in localStorage), `allowEval: false`.
+  `app.js` sends `Accept: text/html`, because otherwise Boot renders boosted 403/404 pages as JSON, and swaps
+  4xx pages only for whole-body requests.
+- PWA: `PwaConfig` maps `.webmanifest` to `application/manifest+json` (a web-server customizer rather than
+  `application.yml`, to stay out of C's hotspot). The SW is network-first for static assets. Assets aren't
+  fingerprinted, so cache-first would serve stale CSS after a deploy. A SW can't read `Set-Cookie`, so "never cache
+  anything with Set-Cookie" is enforced by the path allowlist, and a test proves those paths create no session.
+- **Live curve preview is not done:** stream A provides `/fragments/curve`, and the coordinator wires it up
+  (`hx-get` on the task form with `hx-trigger="input changed delay:300ms"`).
+- **Q:** the manifest has a single `theme_color`/`background_color` (`#1e2127`, the dark card colour, so the splash
+  screen is dark in both modes). Per-scheme colours are `<meta name="theme-color" media=…>` in the page head.
+  Change it if a light splash is preferred.
+- **Q:** the task page still has no auto-refresh without JS (as before), because a meta refresh would clobber an open edit form.
+- **Pages that need a full load under boost (stream D: `/kiosk`, `/qr`, `/leaderboard`, `/calendar.ics`, `qr.svg`).**
+  `app.js` has a generic rule. For a boosted GET whose response is not `text/html`, needs a stylesheet the current
+  `<head>` lacks (D's `features.css`), has an active meta refresh (the kiosk) or has different `<body>` attributes
+  (`class="kiosk"`, `qr-body`), htmx skips the swap and does a real navigation (`htmx.mjs` checks the non-HTML and
+  extra-stylesheet cases). So D's markup works unchanged after the merge, at the cost of one extra request per such
+  click. Optional polish at integration: `hx-boost="false"` on links to `/kiosk`, `/qr`, `/calendar.ics` and
+  `qr.svg` saves that request. D's pages have their own `<head>` without htmx/app.js/manifest, so they don't poll or
+  register the SW. To change that, give `fragments :: head` an extra-stylesheet parameter (or add `features.css` there),
+  and replace the kiosk's refresh with `<noscript>` refresh + `hx-trigger="every 20s"`.
+- **Integration touchpoints with stream A (expect edits once A lands):** `htmx.mjs` claims `water-the-plants` twice
+  via the API within seconds, then claims `clean-the-laser-cutter-lens` and re-clicks "I did it" on it. Dead time will
+  answer with 409 / a disabled button, so space those claims out or use tasks past their dead time. It also asserts
+  the "Nice one" flash and that the URL stays on the task after a claim; A3's celebration page changes both.
+  `HtmxFrontendTest` only asserts "some 3xx" for claims.
+- **Open (minor):** `/sw.js`, the manifest's `start_url`/`scope` and app.js's SW URL assume the app runs at the root
+  context path. Offline, a boosted link click does nothing (only full navigations get the offline page). A task-page
+  poll keeps polling (and 404ing) after someone removes the task. A boosted POST that returns 403 pushes the POST URL
+  (a reload then gives 405).
 
 **B1. htmx progressive enhancement.**
 - Vendor htmx 2.0.11 locally, with no CDN. npm integrity

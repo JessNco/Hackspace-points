@@ -3,7 +3,7 @@ import { launch } from './cdp.mjs';
 import { mkdirSync, rmSync } from 'node:fs';
 
 const APP = process.env.APP_URL || 'http://localhost:8080';
-const OUT = new URL('./shots/', import.meta.url).pathname;
+const OUT = new URL(process.env.SHOTS ? `./shots/${process.env.SHOTS}/` : './shots/', import.meta.url).pathname;
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 
 let n = 0, failures = 0;
@@ -42,6 +42,7 @@ try {
   check('anon: index lists seeded tasks', t.includes('Water the plants') && t.includes('Empty the bins'));
   check('anon: no "+ New task" link', !t.includes('+ New task'));
   check('anon: header offers Log in', t.includes('Log in'));
+  check(`page scripts ${b.jsOff ? 'off (htmx not loaded)' : 'on (htmx loaded)'}`, (await b.eval(`typeof htmx`)) === (b.jsOff ? 'undefined' : 'object'));
   await shot(b, 'index-anonymous');
 
   await b.navAction(`[...document.querySelectorAll('a')].find(a => a.textContent.includes('Water the plants')).click()`);
@@ -137,8 +138,14 @@ try {
   await b.eval(`document.querySelector('details').open=true; true`);
   await shot(b, 'task-carol-admin');
   await b.navAction(`document.querySelector('button.bad').click()`);
+  if (b.jsOff) { // no JS: a GET confirmation page, whose own form does the POST
+    check('carol: no-JS confirmation page shown', new URL(await b.url()).pathname === '/t/empty-the-bins/delete' && (await b.text()).includes('Yes, remove task'), await b.url());
+    await shot(b, 'delete-confirm-nojs');
+    await b.navAction(`document.querySelector('#confirm-delete').click()`);
+  } else {
+    check('carol: confirm dialog shown and accepted', b.dialogs.some(d => d.includes('Remove this task')), b.dialogs.join(' / '));
+  }
   t = await b.text();
-  check('carol: confirm dialog shown and accepted', b.dialogs.some(d => d.includes('Remove this task')), b.dialogs.join(' / '));
   check('carol: removed, back on index with flash', (await b.url()) === APP + '/' && t.includes('Task removed') && !t.includes('Empty the bins'), await b.url());
   await shot(b, 'index-after-remove');
   await b.goto(APP + '/t/empty-the-bins');
