@@ -14,7 +14,7 @@ scheduled. **Q** = open question for the humans: make a sensible default, note i
   Thymeleaf (no JS framework), Spring Security (OIDC login for the UI, JWT resource server for `/api/**`).
 - Authorization has two modes behind `TaskAuthz`: `roles` (token roles/groups/scopes → claim/manage/delete) and `uma`
   (Keycloak Authorization Services; hand-rolled client in `security/uma/KeycloakUmaClient`).
-- Points: linear ramp with a cap (`domain/Points.java`). There's no dead time yet.
+- Points: linear ramp with a cap (`domain/Points.java`). There's no dead time yet. (Stream A has since added curves and dead time; see below.)
 - Light/dark themes are done. They follow the OS, with an Auto/Light/Dark toggle in the header (`static/js/theme.js`).
 - Tests: `mvn test` (20 tests, no IdP needed). Browser e2e: `dev/e2e/` (headless Chromium over CDP, 37 checks,
   needs the dev Keycloak and the app running with an empty DB). Dev Keycloak: `podman compose -f "$PWD/dev/compose.yaml" up -d`.
@@ -74,7 +74,69 @@ Grouped into workstreams that can run in parallel once P0 is merged. Hotspots th
 `domain/Task.java`, `service/TaskService.java`, `templates/fragments.html`, `templates/task.html`, `SecurityConfig`,
 `application.yml`, `pom.xml`. Give each one a single owning stream, or serialise the changes to it.
 
-### Stream A: claim mechanics (owns Task/TaskService/Points)
+### Stream A: claim mechanics (owns Task/TaskService/Points): DONE (2026-12-09, branch `stream-a`)
+
+A1–A5 are done. Migrations are V10–V13, verified on H2 and on Postgres 17, including an upgrade from a P0
+database that already had rows. Tests: 48 in `mvn test`. The e2e scenario passes 60/60 on port 8081, with
+light, dark and reduced-motion screenshots.
+
+What was built, and where it deviates or makes a choice:
+- **A1:** curve maths are in `domain/Points.Ramp`. The contract is `Task.claimableAt()` / `isClaimable(now)`.
+  - The gate is `lastDoneAt + max(deadTime, 1 min)`. The configured dead time (not the 1-minute floor) is the
+    exponential offset.
+  - New tasks get LOGISTIC with dead time ≈12% of the interval, rounded to the minute (Q answered by default: 12%).
+  - In the API's TaskForm, null curve fields mean "default" on create and "unchanged" on `PUT`, so old clients
+    keep their curve.
+  - Dead time can't be longer than the interval (400).
+  - API 409 is a `ProblemDetail` with `claimableAt`.
+  - The 8-arg `Task` constructor still means LINEAR with no dead time. Other streams' tests rely on that.
+  - The preview SVG is server-rendered (`templates/curve.html`). `GET /fragments/curve` takes the task form's
+    parameter names and clamps nonsense; it is permitted publicly in `SecurityConfig`. The form preview sits in
+    `#curve-preview` so stream B can `hx-get` into it.
+  - The index status shows "just done, claimable in …" during dead time. `TaskView` gained fields.
+- **A2:** `Member` (`app_member` table, preferences as a JSON string map), backfilled from existing completions.
+  - It is upserted by a `HandlerInterceptor` (`web/MemberTracking`) on every authenticated controller request
+    (UI and bearer API), not by login events, because MockMvc bypasses those.
+  - `lastSeen` writes are throttled to once every 5 minutes.
+- **A3:** `/t/{slug}/done/{completionId}` is rebuilt from the DB, so it is reloadable and needs no session state.
+  - The season is the **calendar quarter** containing the claim, in `HACKSPACE_TIME_ZONE`. Stream D can replace
+    `CelebrationService.quarterStart`.
+  - Rank is standard competition ranking over that quarter's totals. "Rank change" compares totals with and
+    without this claim group, computed at view time. If others claim later, the "before" rank also reflects
+    their claims.
+  - Styles: `CelebrationStyle` beans (confetti, calm, stats) and `/me/settings`. `?style=<id>` previews a style.
+  - The CSS lives in a new `static/css/claim.css`, linked from the `head` fragment.
+- **A4:** `Completion.claimGroupId` and `claimerSub`. One row per participant, an equal split, remainder to the
+  claimer.
+  - Co-claimers are identified by sub or username. Naming yourself is ignored. At most 10.
+  - History folds a group into one row.
+- **A5:** `Task.extraFields` (JSON), edited as text on the form (`Label: type [required] [due]`) or as JSON on
+  the API.
+  - Values are normalised and stored as JSON on the **claimer's** completion row only.
+  - Unknown keys or bad values give a 400. In the UI they give a message, and the typed values are lost (no-JS
+    POST-redirect-GET).
+  - A `due` date field sets `Task.dueOverrideAt` (start of that day). That cycle's effective interval is
+    `lastDoneAt → that date`, and dead time is shortened if it would be longer than the cycle.
+
+Hotspot edits outside stream A's area (all additive):
+- `fragments.html`: one `<link>` to `claim.css`, one `th:replace` of `taskfields :: rampFields` in `taskForm`,
+  and a "Settings" header link.
+- `SecurityConfig`: `/fragments/curve` added to the public-read GET matcher.
+- `TaskService`'s constructor gained `MemberRepository` and `LocalZone`. Stream C: merge with your
+  event-publisher parameter.
+- `dev/e2e/seed.sh` adds "Buy milk" and makes "Water the plants" LINEAR, so the demo pot isn't 0. The scenario
+  now waits out dead time.
+
+Open items from stream A:
+- **Co-claimer permission gap:** co-claimers are checked only as "has claimed something themselves". Their
+  current claim permission (roles or UMA) can't be checked without a token for them. Someone whose role was
+  removed can still be credited. Options: record roles on the member at each login and check those, or have
+  co-claimers confirm.
+- Extra data is lost in the UI when a claim is refused (dead time or validation). Stream B's htmx could keep it.
+- The no-JS curve preview on the form only updates on save. Live preview is stream B's job.
+- 0-point claims are allowed (as parked). With logistic curves, a claim right after dead time is often 0.
+
+The original plan for this stream follows.
 
 **A1. Dead time + curve shapes.**
 - New task fields: `curve` (`LOGISTIC` default for new tasks, `LINEAR` for existing rows), `deadTime`, `steepness`

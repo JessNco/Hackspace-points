@@ -15,4 +15,10 @@ node --experimental-websocket --no-warnings dev/e2e/scenario.mjs
 ```
 
 The scenario removes "Empty the bins" and creates "Clean the 3D printer bed", so reset the database before
-running it again.
+running it again. New tasks start inside their dead time (at least one minute), so the scenario waits until
+"Water the plants" and "Buy milk" are claimable. A run takes about three minutes. It also checks:
+- the dead-time countdown and the 409
+- the celebration page, including reduced motion and the stats style
+- a joint claim
+- extra data
+It takes light and dark screenshots via `Emulation.setEmulatedMedia`, and uses `tok.sh` for the API claims.
