@@ -29,6 +29,9 @@ scheduled. **Q** = open question for the humans: make a sensible default, note i
 - Thymeleaf runs `th:replace` before `th:if` on the same element, so wrap it in `th:block`.
 - springdoc **3.x is Spring Boot 4 only**. Use **springdoc 2.10.1** (built on Boot 3.5.16).
 - Defining your own `PrometheusMeterRegistry` bean makes Boot's Prometheus auto-config back off (see P1 metrics).
+- `@SpringBootTest` disables metrics export (no `/actuator/prometheus`) unless the test has `@AutoConfigureObservability`.
+- Actuator lives on `MANAGEMENT_PORT` (default 9090). Two instances on one host need different management ports.
+- Don't `mvn package` while an app is running from `target/*.jar`: it overwrites the jar under the JVM.
 
 ## Decisions already made (by the user)
 
@@ -150,6 +153,56 @@ Q: should it work anonymously (public-read) or need a kiosk login? Default: publ
 - Needs `hackspace.public-base-url` config, falling back to the request URL behind forwarded headers.
 
 ### Stream C: platform (owns config/infra)
+
+**C1–C3: DONE (2026-12-09, branch `stream-c`).** See README "Running several instances", "Events and notifications"
+and "Metrics". Verified: `mvn test` (38 tests); e2e 37/37 on :8083 (Postgres); two instances (:8083/:8085) on one
+Postgres DB in `roles` and `uma` mode (login on A, claim on B; in UMA, an access-token refresh done on B was persisted
+to the session and used by A); MQTT (mosquitto_sub) + webhook receiver + a real drop-in plugin jar, with both instances
+scanning every 5s: every time-based transition was emitted exactly once, split across the instances; metrics split with curl.
+
+Decisions and deviations:
+- **Delivery: `@TransactionalEventListener(AFTER_COMMIT)`, not an outbox.** At most once, no retries, in-flight events
+  are lost on a crash. That's fine for notifications. Requests never wait on sinks (a bounded single-thread queue per
+  sink). The time-based events are still exactly once across instances, via a CAS `UPDATE` on `task_alert` (V21). An
+  outbox can come later (rows written in the same TX, dispatcher claims rows with a CAS `UPDATE`) if at-least-once
+  is ever needed.
+- **MQTT client: Paho 1.2.5** (no transitive deps; HiveMQ pulls in Netty/RxJava). Topic `hackspace/points/<event>/<slug>`
+  uses the short event name (`claimed`, not `task.claimed`); retained state at `…/state/<slug>`. QoS 1 by default.
+- Plugin drop-in uses `hackspace.events.plugin-dir` with our own `URLClassLoader` (`java -jar` ignores `-cp`).
+- `TaskService`: a field-injected `TaskEvents` plus four one-line publish calls. `Task.claimableAt()`/`isClaimable()`
+  are placeholders (`lastDoneAt + 1 min`) for stream A to replace. `task.claimed` carries a one-element `participants`
+  list until A4.
+- Tasks are tracked from the first scan that sees them: levels already reached at that point are not announced.
+- Metrics are **DB-derived** (gauges and function counters over a cached aggregate refreshed every 15s), so they agree
+  across instances and survive restarts. Aggregate with `max`, not `sum`. An extra per-task
+  `hackspace_task_points_awarded_total{task}` is exposed too.
+- **Management port surprise:** Boot applies the main filter chain on the management port too, and the browser chain
+  redirected `/actuator/prometheus` to the OIDC login. `EndpointRequest.toAnyEndpoint()` didn't match those requests in
+  the test (still a 302). Probably its lazily cached context came from a main-port request; not confirmed. The fix is a dedicated chain matching the
+  management server by web-server namespace. No auth there, so it relies on the loopback bind.
+- `/actuator/health` is **no longer on the main port** (actuator moved to the management port, and Boot only allows
+  single-segment additional paths). It's replaced by a status-only `GET /healthz` on the main port. Update any
+  probes that used `/actuator/health` on the app port.
+- UMA refresh was proven with a configurable refresh skew (`HACKSPACE_TOKEN_REFRESH_SKEW=280s` against the realm's
+  300s lifespan), so the shared realm's token lifespan was never changed.
+- Spring Session's JDBC tables come from Flyway `db/vendor/{vendor}/V20__spring_session.sql` (H2 and Postgres
+  differ only in the binary column type); `spring.session.jdbc.initialize-schema=never`.
+
+Open questions / follow-ups:
+- Q: MQTT broker details, auth/TLS, QoS and whether to retain state (defaults: no auth, QoS 1, no retain).
+- Q: is at-most-once delivery acceptable for webhooks/Discord, or do we want the outbox?
+- Spring Session serialises with JDK serialization: Spring Security upgrades can invalidate stored sessions (users log in
+  again). Consider the JSON serializer if that becomes annoying.
+- Stream A: when dead time lands, `TaskAlertScanner.level()` picks up the real `isClaimable`. Joint claims should call
+  `TaskEvents.claimed(task, total, participants)`. Stream B/D: when `hackspace.public-base-url` exists, events and
+  Discord/Slack messages include task URLs.
+- Integration: the second instance on the same host needs its own `MANAGEMENT_PORT` (or `-1`).
+- Integration: the session cookie is now **`SESSION`** (Spring Session), not `JSESSIONID`. Curl login scripts that grep
+  for `JSESSIONID` need updating.
+- Integration: `HackspaceSecurityProperties.Uma` gained a third component (`tokenRefreshSkew`), which affects anyone
+  constructing it in tests. `TaskService` has a field-injected `TaskEvents`, which is null if a test news up `TaskService`
+  by hand.
+- Untested: `MANAGEMENT_PORT` equal to `PORT` (actuator on the main port; health public, the rest bearer-only).
 
 **C1. Events + notifications SPI.**
 - One SPI: `space.hackspace.points.spi.EventSink`, discovered via `java.util.ServiceLoader` (drop-in jars) **and**

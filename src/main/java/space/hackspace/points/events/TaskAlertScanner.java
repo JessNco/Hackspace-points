@@ -1,0 +1,138 @@
+package space.hackspace.points.events;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import space.hackspace.points.domain.Task;
+import space.hackspace.points.domain.TaskRepository;
+import space.hackspace.points.spi.PointsEvent;
+
+/**
+ * Emits the time-based events: {@code task.claimable} (dead time over), {@code task.due} (interval elapsed) and
+ * {@code task.maxed} (points at the cap).
+ * <p>
+ * Safe with any number of instances: the state lives in {@code task_alert}, and each transition is claimed with a
+ * compare-and-set {@code UPDATE ... WHERE task_id = ? AND cycle_start = <old> AND level = <old>}. Only the
+ * instance whose UPDATE changes the row emits; the event is published in the same transaction, so it goes out
+ * only if the claim commits.
+ * <p>
+ * Tasks are tracked from the first scan that sees them: levels already reached at that point are recorded without
+ * announcing them (no flood of alerts when this is first deployed).
+ */
+@Component
+public class TaskAlertScanner {
+
+    private static final Logger log = LoggerFactory.getLogger(TaskAlertScanner.class);
+
+    static final int NONE = 0, CLAIMABLE = 1, DUE = 2, MAXED = 3;
+    private static final String[] TYPES = {null, PointsEvent.TASK_CLAIMABLE, PointsEvent.TASK_DUE,
+            PointsEvent.TASK_MAXED};
+
+    private record State(OffsetDateTime cycleStart, int level) {
+    }
+
+    private final TaskRepository tasks;
+    private final JdbcTemplate jdbc;
+    private final TaskEvents events;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+    private final TransactionTemplate newTx;
+
+    public TaskAlertScanner(TaskRepository tasks, JdbcTemplate jdbc, TaskEvents events, Clock clock,
+                            PlatformTransactionManager txm) {
+        this.tasks = tasks;
+        this.jdbc = jdbc;
+        this.events = events;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txm);
+        this.newTx = new TransactionTemplate(txm);
+        this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    static int level(Task t, Instant now) {
+        if (t.getCap() > 0 && t.dueRatio(now) >= t.getCap()) {
+            return MAXED;
+        }
+        if (t.dueRatio(now) >= 1) {
+            return DUE;
+        }
+        return t.isClaimable(now) ? CLAIMABLE : NONE;
+    }
+
+    /** One pass over all active tasks. Returns the number of events this instance emitted. */
+    public int scan() {
+        Instant now = clock.instant();
+        List<Long> ids = tx.execute(s -> tasks.findByArchivedFalse().stream().map(Task::getId).toList());
+        int emitted = 0;
+        for (Long id : ids) {
+            try {
+                emitted += scanTask(id, now);
+            } catch (RuntimeException e) {
+                log.warn("Alert scan failed for task {}: {}", id, e.toString());
+            }
+        }
+        return emitted;
+    }
+
+    int scanTask(long taskId, Instant now) {
+        Integer n = tx.execute(s -> {
+            Task t = tasks.findById(taskId).orElse(null);
+            if (t == null || t.isArchived()) {
+                return 0;
+            }
+            OffsetDateTime cycle = OffsetDateTime.ofInstant(t.getLastDoneAt(), ZoneOffset.UTC);
+            int target = level(t, now);
+            State old = read(taskId);
+            if (old == null) {
+                insert(taskId, cycle, target);
+                return 0;
+            }
+            boolean sameCycle = old.cycleStart().toInstant().equals(t.getLastDoneAt());
+            int from = sameCycle ? old.level() : NONE;
+            if (sameCycle && target == old.level()) {
+                return 0;
+            }
+            int changed = jdbc.update("update task_alert set cycle_start = ?, level = ? "
+                            + "where task_id = ? and cycle_start = ? and level = ?",
+                    cycle, target, taskId, old.cycleStart(), old.level());
+            if (changed != 1) {
+                return 0; // another instance claimed this transition
+            }
+            int count = 0;
+            for (int lvl = from + 1; lvl <= target; lvl++) {
+                events.publish(TYPES[lvl], t, List.of(), null);
+                count++;
+            }
+            return count;
+        });
+        return n == null ? 0 : n;
+    }
+
+    private State read(long taskId) {
+        List<State> rows = jdbc.query("select cycle_start, level from task_alert where task_id = ?",
+                (rs, i) -> new State(rs.getObject(1, OffsetDateTime.class), rs.getInt(2)), taskId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** First sighting. Own transaction: on Postgres a duplicate-key error would poison the outer one. */
+    private void insert(long taskId, OffsetDateTime cycle, int level) {
+        try {
+            newTx.executeWithoutResult(s -> jdbc.update(
+                    "insert into task_alert (task_id, cycle_start, level) values (?, ?, ?)", taskId, cycle, level));
+        } catch (DataIntegrityViolationException e) {
+            log.debug("task_alert row for {} inserted by another instance", taskId);
+        }
+    }
+}

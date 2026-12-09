@@ -18,7 +18,7 @@ class ClaimsAuthorityMapperTest {
             Map.of(Perm.CLAIM, List.of("points-claim", "points-manage", "members", "SCOPE_points:claim"),
                     Perm.MANAGE, List.of("points-manage"),
                     Perm.DELETE, List.of("points-admin")),
-            new HackspaceSecurityProperties.Uma("t", "c"));
+            new HackspaceSecurityProperties.Uma("t", "c", java.time.Duration.ofSeconds(60)));
     private final ClaimsAuthorityMapper mapper = new ClaimsAuthorityMapper(props, "hackspace-points");
 
     private Set<String> map(Map<String, Object> claims) {

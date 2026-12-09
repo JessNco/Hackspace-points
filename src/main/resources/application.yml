@@ -17,6 +17,14 @@ spring:
   flyway:
     baseline-on-migrate: true   # adopt pre-Flyway databases at V1
     baseline-version: 1
+    # portable scripts + vendor-specific ones (h2 / postgresql), e.g. the Spring Session tables
+    locations: classpath:db/migration,classpath:db/vendor/{vendor}
+  # Platform (stream C): HTTP sessions live in the database so any instance can serve any request.
+  session:
+    timeout: ${SESSION_TIMEOUT:8h}
+    jdbc:
+      initialize-schema: never   # Flyway creates the tables (db/vendor/*/V20__spring_session.sql)
+      cleanup-cron: "0 */5 * * * *"
   thymeleaf:
     cache: true
   security:
@@ -64,6 +72,31 @@ hackspace:
       # UMA resource type for tasks, and the static resource that guards task creation.
       task-resource-type: urn:hackspace-points:task
       collection-resource-name: hackspace-points-tasks
+      # Refresh the browser login's access token this long before it expires (tokens live in the shared session).
+      token-refresh-skew: ${HACKSPACE_TOKEN_REFRESH_SKEW:60s}
+
+  # Platform (stream C): events + notification sinks. Everything is off by default. See README "Events".
+  events:
+    plugin-dir: ${HACKSPACE_PLUGIN_DIR:}          # drop-in EventSink jars (java.util.ServiceLoader)
+    queue-size: 1000                              # per sink; events beyond that are dropped (logged)
+    scheduler:                                    # time-based events: task.claimable / task.due / task.maxed
+      enabled: ${HACKSPACE_EVENTS_SCHEDULER:true}  # safe on every instance (transitions are claimed in the DB)
+      interval: ${HACKSPACE_EVENTS_SCAN_INTERVAL:30s}
+    log:
+      enabled: ${HACKSPACE_EVENTS_LOG:false}
+    mqtt:
+      enabled: ${HACKSPACE_MQTT_ENABLED:false}
+      server-uri: ${HACKSPACE_MQTT_URI:tcp://localhost:1883}
+      client-id: ${HACKSPACE_MQTT_CLIENT_ID:}     # default hackspace-points-<host>-<random>; unique per instance
+      username: ${HACKSPACE_MQTT_USERNAME:}
+      password: ${HACKSPACE_MQTT_PASSWORD:}
+      topic-prefix: ${HACKSPACE_MQTT_TOPIC_PREFIX:hackspace/points}
+      qos: ${HACKSPACE_MQTT_QOS:1}
+      retain-state: ${HACKSPACE_MQTT_RETAIN_STATE:false}
+    # webhooks:                                   # or HACKSPACE_EVENTS_WEBHOOKS_0_URL / _0_FORMAT / _0_EVENTS
+    #   - url: https://discord.com/api/webhooks/...
+    #     format: discord                         # generic (event JSON) | discord | slack
+    #     events: [task.claimed, task.maxed]      # empty = all
 
 springdoc:
   api-docs:
@@ -72,8 +105,26 @@ springdoc:
     path: /api/docs
   paths-to-match: /api/v1/**
 
+# Platform (stream C): actuator on its own port, loopback only (no auth there: keep it off the public network).
+# Everything (JVM, HTTP, DB pool, sessions, events, task metrics) at :9090/actuator/prometheus.
+# The main port only serves task metrics, at /metrics (public when public-read).
 management:
+  server:
+    port: ${MANAGEMENT_PORT:9090}          # -1 disables the management HTTP server
+    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      group:
+        # status-only health on the MAIN port at /healthz (for load balancers / container probes);
+        # /actuator/* itself is only on the management port now
+        main-port:
+          include: "*"
+          additional-path: "server:/healthz"
+          show-details: never
+  info:
+    env:
+      enabled: false

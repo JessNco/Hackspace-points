@@ -89,6 +89,15 @@ public class Task {
         return (int) Math.round(basePoints * cap);
     }
 
+    // Placeholder for the A/C contract (end of dead time); stream A's real dead-time version replaces these.
+    public Instant claimableAt() {
+        return lastDoneAt.plus(Duration.ofMinutes(1));
+    }
+
+    public boolean isClaimable(Instant now) {
+        return !now.isBefore(claimableAt());
+    }
+
     public void markDone(Instant now) {
         this.lastDoneAt = now;
     }
