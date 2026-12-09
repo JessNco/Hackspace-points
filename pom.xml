@@ -70,6 +70,13 @@
         </dependency>
 
         <dependency>
+            <!-- QR codes for task sheets and the kiosk; SVG is rendered by hand (no java.awt) -->
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.4</version>
+        </dependency>
+
+        <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <scope>runtime</scope>

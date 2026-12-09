@@ -13,6 +13,7 @@
 <header th:fragment="header">
     <h1><a th:href="@{/}">🛠️ Hackspace Points</a></h1>
     <a th:href="@{/}">Tasks</a>
+    <a th:href="@{/leaderboard}">Leaderboard</a>
     <a th:if="${canCreate}" th:href="@{/new}">+ New task</a>
     <span class="spacer"></span>
     <button type="button" id="theme-toggle" class="link" title="Theme">🌓 Auto</button>

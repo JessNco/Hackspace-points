@@ -1,0 +1,9 @@
+/* Stream D pages: leaderboard, kiosk, QR sheet. Builds on the theme variables in app.css. */
+
+/* ---------- leaderboard */
+.season-pick { display: flex; gap: 12px; align-items: center; flex-wrap: wrap }
+.season-pick h2 { margin: 0 }
+table.board th { text-align: left; padding: 4px 6px; color: var(--mut); font-weight: 600; font-size: .9rem;
+                 border-bottom: 1px solid var(--line) }
+table.board th.r { text-align: right }
+table.board tr.podium td { font-size: 1.08rem }

@@ -1,0 +1,110 @@
+package space.hackspace.points.web;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+import space.hackspace.points.MutableClock;
+import space.hackspace.points.domain.Completion;
+import space.hackspace.points.domain.CompletionRepository;
+import space.hackspace.points.domain.Task;
+import space.hackspace.points.domain.TaskRepository;
+
+/** Stream D pages and API additions with public-read on (the default). */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class FeaturePagesIntegrationTest {
+
+    /** 2026-06-01 13:00 BST: season 2026-Q2 in Europe/London. */
+    static final Instant NOW = Instant.parse("2026-06-01T12:00:00Z");
+
+    @TestConfiguration
+    static class ClockConfig {
+        @Bean
+        @Primary
+        MutableClock testClock() {
+            return new MutableClock(NOW);
+        }
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired TaskRepository tasks;
+    @Autowired CompletionRepository completions;
+
+    static String uniq(String s) {
+        return s + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    Task task(String name) {
+        String slug = uniq(name.toLowerCase().replaceAll("[^a-z0-9]+", "-"));
+        return tasks.save(new Task(slug, name, "", Duration.ofDays(1), 10, 3, NOW.minus(Duration.ofDays(400)), "seed"));
+    }
+
+    // ---------------------------------------------------------------- D3 seasons
+
+    @Test
+    void leaderboardApiFiltersBySeasonAndKeepsDays() throws Exception {
+        Task t = task("Season task");
+        String q1User = uniq("q1user"), q2User = uniq("q2user");
+        // 31 Mar 23:30 UTC is already 1 Apr 00:30 BST → Q2; 31 Mar 22:30 UTC is Q1
+        completions.save(new Completion(t, q1User, q1User, 7, Instant.parse("2026-03-31T22:30:00Z")));
+        completions.save(new Completion(t, q2User, q2User, 9, Instant.parse("2026-03-31T23:30:00Z")));
+
+        mvc.perform(get("/api/v1/leaderboard").param("season", "2026-Q1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].userSub", hasItem(q1User)))
+                .andExpect(jsonPath("$[*].userSub", not(hasItem(q2User))));
+        mvc.perform(get("/api/v1/leaderboard").param("season", "2026-Q2")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].userSub", hasItem(q2User)))
+                .andExpect(jsonPath("$[*].userSub", not(hasItem(q1User))));
+        mvc.perform(get("/api/v1/leaderboard").param("season", "current"))
+                .andExpect(jsonPath("$[*].userSub", hasItem(q2User)));
+        mvc.perform(get("/api/v1/leaderboard").param("season", "2026-13")).andExpect(status().isBadRequest());
+
+        // days still works: both are within 90 days of 1 June, neither within 30
+        mvc.perform(get("/api/v1/leaderboard").param("days", "90"))
+                .andExpect(jsonPath("$[*].userSub", hasItem(q1User)))
+                .andExpect(jsonPath("$[*].userSub", hasItem(q2User)));
+        mvc.perform(get("/api/v1/leaderboard").param("days", "30"))
+                .andExpect(jsonPath("$[*].userSub", not(hasItem(q1User))));
+        mvc.perform(get("/api/v1/leaderboard")).andExpect(jsonPath("$[*].userSub", hasItem(q1User)));
+    }
+
+    @Test
+    void leaderboardPageShowsSelectedSeasonWinnersAndAllTime() throws Exception {
+        Task t = task("Winner task");
+        String champ = uniq("champ");
+        completions.save(new Completion(t, champ + "-sub", champ, 500, Instant.parse("2025-11-15T12:00:00Z")));
+
+        mvc.perform(get("/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("This season (2026-Q2)")))
+                .andExpect(content().string(not(containsString("Last 30 days"))));
+        mvc.perform(get("/leaderboard")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Season <span>2026-Q2</span>")))
+                .andExpect(content().string(containsString("Previous seasons")))
+                .andExpect(content().string(containsString("2025-Q4")))
+                .andExpect(content().string(containsString(champ)));
+        mvc.perform(get("/leaderboard").param("season", "2025-Q4")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Season <span>2025-Q4</span>")))
+                .andExpect(content().string(containsString("1 Oct 2025 – 31 Dec 2025")));
+        mvc.perform(get("/leaderboard").param("season", "nope")).andExpect(status().isBadRequest());
+    }
+}

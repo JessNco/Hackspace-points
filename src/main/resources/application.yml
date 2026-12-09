@@ -41,6 +41,13 @@ spring:
           issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8180/realms/hackspace}
 
 hackspace:
+  # Absolute base URL for QR codes and the iCal feed, e.g. https://points.example.org (empty = from the request,
+  # honouring X-Forwarded-* headers from the reverse proxy).
+  public-base-url: ${HACKSPACE_PUBLIC_BASE_URL:}
+  # Leaderboard season length: QUARTER (2026-Q4), MONTH (2026-11) or YEAR (2026).
+  season: ${HACKSPACE_SEASON:QUARTER}
+  # Local time zone: seasons roll over at local midnight here; the kiosk shows local times.
+  timezone: ${HACKSPACE_TIMEZONE:Europe/London}
   security:
     # roles = permissions from token roles/groups/scopes (below); uma = ask Keycloak Authorization Services per task
     mode: ${HACKSPACE_AUTHZ_MODE:roles}

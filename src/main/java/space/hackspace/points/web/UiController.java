@@ -1,6 +1,5 @@
 package space.hackspace.points.web;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 
@@ -19,6 +18,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
 import space.hackspace.points.security.Perm;
+import space.hackspace.points.season.Season;
+import space.hackspace.points.season.SeasonService;
 import space.hackspace.points.service.TaskForm;
 import space.hackspace.points.service.TaskService;
 
@@ -26,9 +27,11 @@ import space.hackspace.points.service.TaskService;
 public class UiController {
 
     private final TaskService service;
+    private final SeasonService seasons;
 
-    public UiController(TaskService service) {
+    public UiController(TaskService service, SeasonService seasons) {
         this.service = service;
+        this.seasons = seasons;
     }
 
     @ModelAttribute("units")
@@ -41,7 +44,9 @@ public class UiController {
         Instant now = service.now();
         model.addAttribute("now", now);
         model.addAttribute("tasks", service.listByPoints().stream().map(t -> TaskView.of(t, now)).toList());
-        model.addAttribute("month", service.leaderboard(Duration.ofDays(30)));
+        Season season = seasons.current();
+        model.addAttribute("season", season);
+        model.addAttribute("seasonBoard", seasons.leaderboard(season, 25));
         model.addAttribute("allTime", service.leaderboard(null));
         model.addAttribute("recent", service.recent(15));
         model.addAttribute("canCreate", service.canCreate(auth));
