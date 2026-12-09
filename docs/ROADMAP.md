@@ -205,7 +205,7 @@ D owned B3, B4 and C4 (they moved out of streams B and C).
   `season/SeasonCompletions` (a separate repository), so `CompletionRepository` and `TaskService` are untouched.
 - **QR (B4):** ZXing core 3.5.4. `qr/QrSvg` writes the SVG by hand from the module matrix: black on white, with a
   4-module quiet zone (not `currentColor`, because inverted codes scan badly). Routes: `/t/{slug}/qr.svg` and `/qr`
-  (tasks, size S/M/L = 30/45/65 mm shrunk to fit the cell, 1–20 cards per page, A4 print CSS, dashed cut lines).
+  (tasks, size S/M/L = 30/45/65 mm shrunk to fit the cell, 1/2/4/6/8/9/12/20 cards per page, A4 print CSS, dashed cut lines).
   `web/PublicUrls`: `hackspace.public-base-url`, else the request URL (forwarded headers). The task page links to its
   QR code and print sheet.
 - **Kiosk (B3):** `/kiosk`. Tiles are sorted by due ratio. Overdue tiles get a red edge and a QR code; maxed tiles are
@@ -238,6 +238,9 @@ Deviations / open questions:
   `public-base-url` in production.
 - **Kiosk "urgent" = overdue** (ratio ≥ 1). After A1's curves land, consider "claimable and ≥ base points".
 - `/qr` is public under public-read (it only shows public task URLs). Restrict it to managers if wanted. Q.
+- **htmx note for stream B:** D's pages (`/leaderboard`, `/qr`, `/kiosk`) have their own `<head>` with
+  `css/features.css` (and the kiosk's meta refresh). If `hx-boost` only swaps body/title, boosted navigation to them
+  arrives unstyled: either add `features.css` to the shared head fragment or `hx-boost="false"` those links. Please confirm.
 - `pastWinners` runs one query per past season (capped at 40). Fine at hackspace scale.
 
 ## P2: agreed, later

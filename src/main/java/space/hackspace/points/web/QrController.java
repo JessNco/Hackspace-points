@@ -68,7 +68,7 @@ public class QrController {
         String url = urls.task(request, t.getSlug());
         return ResponseEntity.ok()
                 .contentType(MediaType.valueOf("image/svg+xml"))
-                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePublic())
+                .cacheControl(CacheControl.maxAge(Duration.ofHours(1))) // not public: depends on Host without public-base-url
                 .header("X-Content-Type-Options", "nosniff")
                 .body("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + QrSvg.render(url, t.getName() + ": " + url));
     }

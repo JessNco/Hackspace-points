@@ -105,6 +105,14 @@ try {
   check('kiosk: fresh task has no QR', !k.tiles[idx('Clean the laser cutter lens')]?.qr);
   check('kiosk: names big enough for across the room (>= 32px at 1080p)', maxed && maxed.nameSize >= 32, String(maxed?.nameSize));
   check('kiosk: season leaderboard shows claimers', /🏆 \d{4}-Q[1-4]/.test(k.board) && k.board.includes('carol'), k.board);
+  // stored per-device override (header toggle) applies on the header-less kiosk too
+  await media(b, { scheme: 'light' });
+  await b.eval(`localStorage.setItem('hp-theme', 'dark'); true`);
+  await b.goto(APP + '/kiosk');
+  const forced = await b.eval(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]`);
+  check('kiosk: stored dark theme applies under light OS', forced[0] === 'dark' && forced[1] === 'rgb(20, 22, 26)', JSON.stringify(forced));
+  await b.eval(`localStorage.removeItem('hp-theme'); true`);
+  await b.goto(APP + '/kiosk');
   await media(b, { scheme: 'light', reduced: 'reduce' });
   const anim = await b.eval(`getComputedStyle(document.querySelector('.k-tile.maxed')).animationName`);
   check('kiosk: no pulse with prefers-reduced-motion', anim === 'none', anim);

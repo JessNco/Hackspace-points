@@ -70,8 +70,8 @@ class FeaturePagesIntegrationTest {
         Task t = task("Season task");
         String q1User = uniq("q1user"), q2User = uniq("q2user");
         // 31 Mar 23:30 UTC is already 1 Apr 00:30 BST → Q2; 31 Mar 22:30 UTC is Q1
-        completions.save(new Completion(t, q1User, q1User, 7, Instant.parse("2026-03-31T22:30:00Z")));
-        completions.save(new Completion(t, q2User, q2User, 9, Instant.parse("2026-03-31T23:30:00Z")));
+        completions.save(new Completion(t, q1User, q1User, 7_000_000, Instant.parse("2026-03-31T22:30:00Z")));
+        completions.save(new Completion(t, q2User, q2User, 9_000_000, Instant.parse("2026-03-31T23:30:00Z")));
 
         mvc.perform(get("/api/v1/leaderboard").param("season", "2026-Q1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].userSub", hasItem(q1User)))
@@ -96,7 +96,7 @@ class FeaturePagesIntegrationTest {
     void leaderboardPageShowsSelectedSeasonWinnersAndAllTime() throws Exception {
         Task t = task("Winner task");
         String champ = uniq("champ");
-        completions.save(new Completion(t, champ + "-sub", champ, 500, Instant.parse("2025-11-15T12:00:00Z")));
+        completions.save(new Completion(t, champ + "-sub", champ, 50_000_000, Instant.parse("2025-11-15T12:00:00Z")));
 
         mvc.perform(get("/")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("This season (2026-Q2)")))
