@@ -279,6 +279,9 @@ constructor and run on their own thread. Inside the app (or a fork), any Spring 
   restarts. When scraping several instances, aggregate with `max`, not `sum`.
 - Actuator is no longer served on the main port. For load balancers there's a status-only health check at
   `GET /healthz` on the main port.
+- If you set `MANAGEMENT_PORT` to the same value as `PORT`, actuator moves onto the main port (and its bind address;
+  `MANAGEMENT_ADDRESS` is then ignored). There, `/actuator/health` stays public, and `/actuator/prometheus`,
+  `/metrics` and `/info` need a bearer token with the `delete` (admin) permission.
 
 ## Roadmap
 

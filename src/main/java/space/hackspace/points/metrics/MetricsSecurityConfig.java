@@ -25,6 +25,7 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 
 import space.hackspace.points.security.ClaimsAuthorityMapper;
 import space.hackspace.points.security.HackspaceSecurityProperties;
+import space.hackspace.points.security.Perm;
 
 /**
  * Security for the metrics endpoints. Without these chains, the browser {@code webChain} would also catch the
@@ -36,13 +37,15 @@ public class MetricsSecurityConfig {
     /**
      * Actuator endpoints. With a separate management port (the default, 9190 on 127.0.0.1) this matches only
      * requests on that port, which is protected by binding to loopback/an internal network: no auth.
-     * If MANAGEMENT_PORT is set to the main port, only health is public and the rest needs a bearer token.
+     * If MANAGEMENT_PORT is set to the main port, only health is public and the rest (prometheus, metrics, info)
+     * needs a bearer token with the admin permission ({@code delete}, i.e. points-admin): any member's token
+     * must not be enough to read JVM/HTTP internals.
      * Also covers the status-only health group served on the main port at {@code /healthz}.
      */
     @Bean
     @Order(-10)
-    SecurityFilterChain actuatorChain(HttpSecurity http,
-                                      org.springframework.core.env.Environment env) throws Exception {
+    SecurityFilterChain actuatorChain(HttpSecurity http, org.springframework.core.env.Environment env,
+                                      ClaimsAuthorityMapper mapper) throws Exception {
         boolean separatePort = ManagementPortType.get(env) == ManagementPortType.DIFFERENT;
         var mainPortHealth = EndpointRequest.toAdditionalPaths(WebServerNamespace.SERVER, HealthEndpoint.class);
         // With a separate port, EndpointRequest.toAnyEndpoint() missed management requests in tests (they fell
@@ -57,14 +60,21 @@ public class MetricsSecurityConfig {
                         a.anyRequest().permitAll();
                     } else {
                         a.requestMatchers(EndpointRequest.to("health")).permitAll();
-                        a.anyRequest().authenticated();
+                        a.anyRequest().hasAuthority(Perm.DELETE.authority());
                     }
                 })
-                .oauth2ResourceServer(o -> o.jwt(j -> { }))
+                .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter(mapper))))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(c -> c.disable())
                 .csrf(c -> c.disable());
         return http.build();
+    }
+
+    /** Token roles/groups/scopes → PERM_* authorities, as for the API. */
+    private static JwtAuthenticationConverter jwtConverter(ClaimsAuthorityMapper mapper) {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> Set.copyOf(mapper.authorities(jwt.getClaims())));
+        return converter;
     }
 
     static boolean onManagementServer(HttpServletRequest request) {
@@ -77,8 +87,7 @@ public class MetricsSecurityConfig {
     @Order(-9)
     SecurityFilterChain publicMetricsChain(HttpSecurity http, HackspaceSecurityProperties props,
                                            ClaimsAuthorityMapper mapper) throws Exception {
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(jwt -> Set.copyOf(mapper.authorities(jwt.getClaims())));
+        JwtAuthenticationConverter converter = jwtConverter(mapper);
         http.securityMatcher("/metrics")
                 .authorizeHttpRequests(a -> {
                     if (props.publicRead()) {
