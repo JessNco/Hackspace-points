@@ -69,9 +69,11 @@
   document.addEventListener('htmx:sseError', function () { live = false; broken = true; });
   document.addEventListener('htmx:sseClose', function () { live = false; });
   document.addEventListener('htmx:confirm', function (e) {
-    // polls are the requests htmx makes without a triggering event
-    if (e.detail.triggeringEvent || e.detail.verb !== 'get') return;
+    // polls are the GETs htmx makes without a triggering event from an element with an "every" trigger
+    // (htmx.ajax() and other programmatic requests have no triggering event either: never drop those)
     var el = e.detail.elt;
+    if (e.detail.triggeringEvent || e.detail.verb !== 'get' || !el || !el.getAttribute
+        || !/(^|,)\s*every\s/.test(el.getAttribute('hx-trigger') || '')) return;
     el.__hpPolls = (el.__hpPolls || 0) + 1;
     if (live && el.__hpPolls % 3 !== 0) e.preventDefault();
   });

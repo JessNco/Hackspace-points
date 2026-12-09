@@ -1,5 +1,6 @@
 package space.hackspace.points.web;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -16,7 +17,9 @@ import space.hackspace.points.service.MemberService;
 
 /**
  * Upserts the {@link space.hackspace.points.domain.Member} for every authenticated request handled by a controller,
- * covering both the first page after UI login and API (bearer token) use. Never breaks the request.
+ * covering both the first page after UI login and API (bearer token) use. Never breaks the request. Skips the
+ * ASYNC re-dispatch that ends an event stream ({@link SseHub}): the stream's own request already counted, and on
+ * shutdown that dispatch runs while the database (embedded H2 closes on JVM exit) may already be gone.
  */
 @Configuration
 public class MemberTracking implements WebMvcConfigurer, HandlerInterceptor {
@@ -37,6 +40,9 @@ public class MemberTracking implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (request.getDispatcherType() == DispatcherType.ASYNC) {
+            return true;
+        }
         CurrentUser who = CurrentUser.of(SecurityContextHolder.getContext().getAuthentication());
         if (who != null) {
             try {
