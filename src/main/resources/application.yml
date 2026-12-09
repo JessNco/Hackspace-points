@@ -12,12 +12,13 @@ spring:
     password: ${DATABASE_PASSWORD:}
   jpa:
     hibernate:
-      ddl-auto: validate   # schema is owned by Flyway (src/main/resources/db/migration)
+      ddl-auto: validate   # schema is owned by Flyway (src/main/resources/db/migration + db/vendor/*)
     open-in-view: false
   flyway:
     baseline-on-migrate: true   # adopt pre-Flyway databases at V1
     baseline-version: 1
-    # portable scripts + vendor-specific ones (h2 / postgresql), e.g. the Spring Session tables
+    # portable scripts + vendor-specific ones ({vendor} = h2 / postgresql / mysql / mariadb): the tables with
+    # timestamps or identity columns, and the Spring Session tables. h2+postgresql and mysql+mariadb share files.
     locations: classpath:db/migration,classpath:db/vendor/{vendor}
   # Platform (stream C): HTTP sessions live in the database so any instance can serve any request.
   session:
