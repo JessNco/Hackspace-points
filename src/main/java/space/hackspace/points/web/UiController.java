@@ -14,11 +14,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
 import space.hackspace.points.security.Perm;
+import space.hackspace.points.service.ClaimRequest;
 import space.hackspace.points.service.LocalZone;
 import space.hackspace.points.service.NotClaimableException;
 import space.hackspace.points.service.TaskForm;
@@ -79,7 +82,10 @@ public class UiController {
         model.addAttribute("curve", CurveSvg.of(t.ramp(), t.getBasePoints(),
                 Duration.between(t.getLastDoneAt(), t.claimableAt()), Duration.between(t.getLastDoneAt(), now)));
         model.addAttribute("formCurve", CurveFragmentController.preview((TaskForm) model.getAttribute("form")));
-        model.addAttribute("history", service.history(t, 20));
+        java.util.List<space.hackspace.points.domain.Completion> raw = service.history(t, 60);
+        model.addAttribute("history", raw);
+        model.addAttribute("rows", HistoryRow.of(raw, c -> service.extraDataLines(t, c), 20));
+        model.addAttribute("coClaimerOptions", service.coClaimerOptions(auth));
         model.addAttribute("createdAgo", TaskView.ago(t.getCreatedAt(), now));
         model.addAttribute("canClaim", perms.contains(Perm.CLAIM));
         model.addAttribute("canManage", perms.contains(Perm.MANAGE));
@@ -95,15 +101,23 @@ public class UiController {
     }
 
     @PostMapping("/t/{slug}/done")
-    String claim(@PathVariable String slug, Authentication auth, RedirectAttributes flash) {
+    String claim(@PathVariable String slug,
+                 @RequestParam(name = "coClaimers", required = false) java.util.List<String> coClaimers,
+                 Authentication auth, RedirectAttributes flash) {
         TaskService.ClaimResult r;
         try {
-            r = service.claim(auth, slug);
+            r = service.claim(auth, slug, new ClaimRequest(coClaimers, java.util.Map.of()));
         } catch (NotClaimableException e) {
             Instant now = service.now();
             flash.addFlashAttribute("claimMessage", "Too soon: this was only just done. It can be claimed again in "
                     + TaskView.humanUp(Duration.between(now, e.getClaimableAt())) + " (at "
                     + TaskView.clockTime(e.getClaimableAt(), now, zone.get()) + ").");
+            return "redirect:/t/" + slug;
+        } catch (ResponseStatusException e) {
+            if (e.getStatusCode().value() != 400) {
+                throw e;
+            }
+            flash.addFlashAttribute("claimMessage", "Couldn't claim: " + e.getReason());
             return "redirect:/t/" + slug;
         }
         // POST-redirect-GET to the celebration page, which is rebuilt from the DB (reloadable, no session state)

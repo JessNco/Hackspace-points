@@ -11,6 +11,8 @@ public interface CompletionRepository extends JpaRepository<Completion, Long> {
 
     List<Completion> findByTaskOrderByDoneAtDesc(Task task, Pageable page);
 
+    List<Completion> findByClaimGroupIdOrderByIdAsc(String claimGroupId);
+
     long countByUserSubAndDoneAtGreaterThanEqual(String userSub, Instant since);
 
     /** The latest completion of a task strictly before an instant. */

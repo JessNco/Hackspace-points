@@ -4,10 +4,14 @@ import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -23,6 +27,8 @@ import space.hackspace.points.domain.Completion;
 import space.hackspace.points.domain.CompletionRepository;
 import space.hackspace.points.domain.Curve;
 import space.hackspace.points.domain.LeaderboardEntry;
+import space.hackspace.points.domain.Member;
+import space.hackspace.points.domain.MemberRepository;
 import space.hackspace.points.domain.Points;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.domain.TaskRepository;
@@ -35,8 +41,20 @@ import space.hackspace.points.security.TaskResourceRegistry;
 @Service
 public class TaskService {
 
-    public record ClaimResult(Task task, int points, String who, Completion completion) {
+    /**
+     * @param points       what the claimer got (their share, for a joint claim)
+     * @param completion   the claimer's own row
+     * @param participants every row of this claim, claimer first
+     */
+    public record ClaimResult(Task task, int points, String who, Completion completion,
+                              List<Completion> participants) {
+        public int pot() {
+            return participants.stream().mapToInt(Completion::getPoints).sum();
+        }
     }
+
+    /** Most co-claimers on one claim. */
+    public static final int MAX_CO_CLAIMERS = 10;
 
     private final TaskRepository tasks;
     private final CompletionRepository completions;
@@ -44,10 +62,12 @@ public class TaskService {
     private final TaskResourceRegistry registry;
     private final Clock clock;
     private final EntityManager em;
+    private final MemberRepository members;
 
     public TaskService(TaskRepository tasks, CompletionRepository completions, TaskAuthz authz,
-                       TaskResourceRegistry registry, Clock clock, EntityManager em) {
+                       TaskResourceRegistry registry, Clock clock, EntityManager em, MemberRepository members) {
         this.em = em;
+        this.members = members;
         this.tasks = tasks;
         this.completions = completions;
         this.authz = authz;
@@ -155,9 +175,20 @@ public class TaskService {
      */
     @Transactional
     public ClaimResult claim(Authentication auth, String slug) {
+        return claim(auth, slug, ClaimRequest.NONE);
+    }
+
+    /**
+     * Claim, optionally jointly. Co-claimers are checked against the member table (they must have made a claim
+     * of their own; their permission can't be checked live since there is no token for them). The pot is split
+     * equally, the remainder going to the claimer; each participant gets their own Completion row.
+     */
+    @Transactional
+    public ClaimResult claim(Authentication auth, String slug, ClaimRequest request) {
         Task t = get(slug);
         authz.require(auth, t, Perm.CLAIM);
         CurrentUser who = CurrentUser.of(auth);
+        List<Member> co = resolveCoClaimers(who, request.coClaimers());
         // Re-read under a row lock: the copy loaded above may be stale if someone else claimed meanwhile.
         em.refresh(t, LockModeType.PESSIMISTIC_WRITE);
         if (t.isArchived()) {
@@ -168,21 +199,78 @@ public class TaskService {
             // checked under the lock: of two simultaneous presses exactly one wins, the other lands here
             throw new NotClaimableException(t.getSlug(), t.claimableAt());
         }
-        int points = t.currentPoints(now);
-        Completion c = completions.save(new Completion(t, who.sub(), who.displayName(), points, now));
+        int pot = t.currentPoints(now);
+        int share = pot / (co.size() + 1);
+        int mine = pot - share * co.size();
+        String group = UUID.randomUUID().toString();
+        List<Completion> rows = new ArrayList<>();
+        rows.add(completions.save(new Completion(t, who.sub(), who.displayName(), mine, now, group, who.sub())));
+        for (Member m : co) {
+            rows.add(completions.save(new Completion(t, m.getSub(), m.getDisplayName(), share, now, group, who.sub())));
+        }
         t.markDone(now);
-        return new ClaimResult(t, points, who.displayName(), c);
+        return new ClaimResult(t, mine, who.displayName(), rows.get(0), List.copyOf(rows));
+    }
+
+    /** Members the user may name as co-claimers: everyone who has claimed something themselves, except the user. */
+    @Transactional(readOnly = true)
+    public List<Member> coClaimerOptions(Authentication auth) {
+        CurrentUser who = CurrentUser.of(auth);
+        if (who == null) {
+            return List.of();
+        }
+        return members.claimers().stream().filter(m -> !m.getSub().equals(who.sub())).toList();
+    }
+
+    private List<Member> resolveCoClaimers(CurrentUser who, List<String> ids) {
+        Map<String, Member> eligible = new LinkedHashMap<>();
+        for (Member m : members.claimers()) {
+            eligible.put(m.getSub(), m);
+        }
+        Map<String, Member> chosen = new LinkedHashMap<>();
+        for (String raw : ids) {
+            String id = raw == null ? "" : raw.strip();
+            if (id.isEmpty() || id.equals(who.sub()) || id.equals(who.displayName())) {
+                continue; // naming yourself is harmless; just ignore it
+            }
+            Member m = eligible.get(id);
+            if (m == null) {
+                List<Member> byName = eligible.values().stream().filter(x -> x.getDisplayName().equals(id)).toList();
+                if (byName.size() > 1) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Co-claimer name " + id + " is ambiguous; use their sub");
+                }
+                m = byName.isEmpty() ? null : byName.get(0);
+            }
+            if (m == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Unknown co-claimer " + id + ": co-claimers must have made a claim of their own before");
+            }
+            if (!m.getSub().equals(who.sub())) {
+                chosen.put(m.getSub(), m);
+            }
+        }
+        if (chosen.size() > MAX_CO_CLAIMERS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At most " + MAX_CO_CLAIMERS + " co-claimers");
+        }
+        return List.copyOf(chosen.values());
     }
 
     /** All completions recorded by the same button press (just this one for a solo claim). */
     @Transactional(readOnly = true)
     public List<Completion> claimGroup(Completion c) {
-        return List.of(c);
+        if (c.getClaimGroupId() == null) {
+            return List.of(c);
+        }
+        // claimer's row first, then co-claimers in insertion order
+        return completions.findByClaimGroupIdOrderByIdAsc(c.getClaimGroupId()).stream()
+                .sorted(Comparator.comparing((Completion x) -> !x.isClaimer())).toList();
     }
 
     /** When the task was last done before this claim (or created, if never). */
     @Transactional(readOnly = true)
     public Instant previousDoneAt(Task task, Completion c, List<Completion> group) {
+        // rows of the same claim share doneAt, so "strictly before" skips them
         Completion prev = completions.findFirstByTaskAndDoneAtBeforeOrderByDoneAtDesc(task, c.getDoneAt());
         return prev == null ? task.getCreatedAt() : prev.getDoneAt();
     }

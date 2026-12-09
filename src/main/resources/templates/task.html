@@ -12,8 +12,8 @@
         <div class="mut">points up for grabs right now</div>
         <div class="barwrap"><div class="bar" th:classappend="${task.overdue} ? 'over'"><i th:style="|width:${task.barPercent}%|"></i></div></div>
         <div class="mut" th:text="|${task.every} · ${task.status} · max ${task.maxPoints} pts|">every week</div>
-        <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${history[0].userName}">alice</b>
-            <span th:text="${T(space.hackspace.points.web.TaskView).ago(history[0].doneAt, now)}">2 days ago</span></p>
+        <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${rows[0].userName}">alice</b>
+            <span th:text="${T(space.hackspace.points.web.TaskView).ago(rows[0].doneAt, now)}">2 days ago</span></p>
         <p th:if="${#lists.isEmpty(history)}" th:text="|Added ${createdAgo}, never done|">never done</p>
 
         <!-- claim block (stream A) -->
@@ -21,6 +21,15 @@
             <div class="claim-msg" th:if="${claimMessage}" th:text="${claimMessage}" role="alert">Too soon</div>
             <form th:if="${canClaim and task.claimable}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}"
                   class="claim-form">
+                <details class="claim-with" th:if="${!#lists.isEmpty(coClaimerOptions)}">
+                    <summary>Did it with someone? (points are shared)</summary>
+                    <div class="claim-with-list">
+                        <label th:each="m : ${coClaimerOptions}">
+                            <input type="checkbox" name="coClaimers" th:value="${m.sub}">
+                            <span th:text="${m.displayName}">bob</span>
+                        </label>
+                    </div>
+                </details>
                 <button th:text="|I did it! (+${task.points})|">I did it!</button>
             </form>
             <th:block th:if="${canClaim and !task.claimable}">
@@ -44,12 +53,16 @@
 
     <div class="card"><h3>History</h3>
         <table>
-            <tr th:each="c : ${history}">
-                <td th:text="${c.userName}">alice</td>
-                <td class="mut" th:text="${T(space.hackspace.points.web.TaskView).ago(c.doneAt, now)}">2 days ago</td>
-                <td class="r" th:text="|+${c.points}|">+10</td>
+            <tr th:each="r : ${rows}">
+                <td><span th:text="${r.userName}">alice</span>
+                    <span class="mut" th:if="${!#lists.isEmpty(r.with)}" th:text="|with ${#strings.listJoin(r.with, ', ')}|">with bob</span>
+                    <div class="extra-data" th:if="${!#lists.isEmpty(r.extra)}">
+                        <span th:each="line : ${r.extra}" th:text="${line}">Use by: 12 Dec</span>
+                    </div></td>
+                <td class="mut" th:text="${T(space.hackspace.points.web.TaskView).ago(r.doneAt, now)}">2 days ago</td>
+                <td class="r" th:text="|+${r.points}|">+10</td>
             </tr>
-            <tr th:if="${#lists.isEmpty(history)}"><td class="mut">Never done yet</td></tr>
+            <tr th:if="${#lists.isEmpty(rows)}"><td class="mut">Never done yet</td></tr>
         </table>
     </div>
 

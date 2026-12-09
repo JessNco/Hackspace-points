@@ -98,7 +98,7 @@ public class CelebrationService {
 
         List<Celebration.Participant> participants = group.stream()
                 .map(g -> new Celebration.Participant(g.getUserName(), g.getPoints(),
-                        g.getId().equals(c.getId()), g.getId().equals(c.getId())))
+                        g.isClaimer(), g.getId().equals(c.getId())))
                 .toList();
 
         return new Celebration(c.getId(), TaskView.of(task, now, z), c.getUserName(), c.getPoints(), pot, max,

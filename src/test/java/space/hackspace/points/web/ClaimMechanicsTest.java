@@ -290,4 +290,82 @@ class ClaimMechanicsTest {
                 .andExpect(content().string(containsString("Thank you, ivy.")))
                 .andExpect(content().string(not(containsString("class=\"confetti\""))));
     }
+
+    // ---------------------------------------------------------------- A4: joint claims
+
+    /** Makes someone an eligible co-claimer: they claim something themselves. */
+    void soloClaim(String user) throws Exception {
+        Task t = task("Solo " + user, Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofMinutes(2));
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer(user, Perm.CLAIM)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void jointClaimSplitsThePotEquallyWithRemainderToTheClaimer() throws Exception {
+        soloClaim("jon");
+        soloClaim("kim");
+        mvc.perform(get("/api/v1/me").with(bearer("lou"))); // a member who never claimed: not eligible
+        Task t = task("Joint", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(1)); // pot 10
+
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("amy", Perm.CLAIM))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"coClaimers\":[\"lou-sub\"]}"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("amy", Perm.CLAIM))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"coClaimers\":[\"jon-sub\",\"kim\",\"amy-sub\",\"kim-sub\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points").value(4))
+                .andExpect(jsonPath("$.potTotal").value(10))
+                .andExpect(jsonPath("$.participants.length()").value(3))
+                .andExpect(jsonPath("$.participants[0].name").value("amy"))
+                .andExpect(jsonPath("$.participants[0].claimer").value(true))
+                .andExpect(jsonPath("$.participants[1].points").value(3))
+                .andExpect(jsonPath("$.participants[2].points").value(3));
+
+        var rows = completions.findAll().stream().filter(c -> c.getTask().getId().equals(t.getId())).toList();
+        assertThat(rows).hasSize(3);
+        assertThat(rows).extracting(c -> c.getClaimGroupId()).containsOnly(rows.get(0).getClaimGroupId()).doesNotContainNull();
+        assertThat(rows).extracting(c -> c.getClaimerSub()).containsOnly("amy-sub");
+        assertThat(rows).extracting(c -> c.getPoints()).containsExactlyInAnyOrder(4, 3, 3);
+
+        // co-claimed points count on the leaderboard
+        mvc.perform(get("/api/v1/leaderboard"))
+                .andExpect(content().string(containsString("\"userSub\":\"jon-sub\"")));
+        // being added as a co-claimer doesn't make you eligible yourself: lou still isn't, jon/kim stay
+        Task t2 = task("Joint 2", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(1));
+        mvc.perform(get("/t/" + t2.getSlug()).with(browser("amy", Perm.CLAIM)))
+                .andExpect(content().string(containsString("Did it with someone?")))
+                .andExpect(content().string(containsString("value=\"jon-sub\"")))
+                .andExpect(content().string(not(containsString("value=\"lou-sub\""))))
+                .andExpect(content().string(not(containsString("value=\"amy-sub\""))));
+        // history folds the joint claim into one row
+        mvc.perform(get("/t/" + t.getSlug()))
+                .andExpect(content().string(containsString("with jon, kim")));
+    }
+
+    @Test
+    void jointClaimFromTheUiShowsSharesOnTheCelebration() throws Exception {
+        soloClaim("max");
+        Task t = task("Joint ui", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(1).plusHours(3)); // pot round(11.25) = 11 → 6 + 5
+        String url = mvc.perform(post("/t/" + t.getSlug() + "/done").with(browser("ned", Perm.CLAIM)).with(csrf())
+                        .param("coClaimers", "max-sub"))
+                .andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(get(url).with(browser("ned", Perm.CLAIM)))
+                .andExpect(content().string(containsString("+6")))
+                .andExpect(content().string(containsString("Shared with")))
+                .andExpect(content().string(containsString("max")))
+                .andExpect(content().string(containsString("(+5)")));
+        Task t2 = task("Joint ui bad", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofDays(1));
+        mvc.perform(post("/t/" + t2.getSlug() + "/done").with(browser("ned", Perm.CLAIM)).with(csrf())
+                        .param("coClaimers", "nobody-sub"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("claimMessage", containsString("Unknown co-claimer")));
+    }
 }

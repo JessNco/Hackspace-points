@@ -135,3 +135,11 @@ fieldset.styles legend { font-weight: 600; margin-bottom: 6px }
 .confetti i:nth-child(34) { left: 65.3%; width: 8px; height: 6px; background: var(--c5); animation-delay: 0.98s; animation-duration: 3.67s; --drift: 10px; --spin: 359deg }
 .confetti i:nth-child(35) { left: 54.7%; width: 10px; height: 6px; background: var(--c1); animation-delay: 0.03s; animation-duration: 4.04s; --drift: -5px; --spin: -342deg }
 .confetti i:nth-child(36) { left: 97.7%; width: 6px; height: 14px; background: var(--c2); animation-delay: 0.31s; animation-duration: 4.17s; --drift: 4px; --spin: -499deg }
+
+/* ---- joint claims + extra data */
+.claim-form { display: grid; gap: 10px; justify-items: center }
+.claim-with { text-align: left; max-width: 420px }
+.claim-with summary { cursor: pointer; color: var(--mut) }
+.claim-with-list { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 2px }
+.extra-data span { display: inline-block; font-size: .85rem; background: var(--track); border-radius: 999px;
+                   padding: 0 8px; margin: 2px 4px 0 0 }

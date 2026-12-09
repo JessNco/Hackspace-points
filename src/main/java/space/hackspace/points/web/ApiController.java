@@ -31,6 +31,7 @@ import space.hackspace.points.domain.LeaderboardEntry;
 import space.hackspace.points.domain.Task;
 import space.hackspace.points.security.CurrentUser;
 import space.hackspace.points.security.Perm;
+import space.hackspace.points.service.ClaimRequest;
 import space.hackspace.points.service.NotClaimableException;
 import space.hackspace.points.service.TaskForm;
 import space.hackspace.points.service.TaskService;
@@ -58,7 +59,22 @@ public class ApiController {
         }
     }
 
-    public record ClaimDto(String slug, String who, int points) {
+    public record ClaimDto(String slug, String who,
+                           @Schema(description = "Points you got (your share of a joint claim)") int points,
+                           @Schema(description = "Id of your completion; the celebration page is "
+                                   + "/t/{slug}/done/{completionId}") long completionId,
+                           @Schema(description = "Whole pot, before splitting") int potTotal,
+                           @Schema(description = "Everyone credited, claimer first") List<ParticipantDto> participants,
+                           @Schema(description = "When the task can be claimed again") Instant claimableAt) {
+        static ClaimDto of(TaskService.ClaimResult r) {
+            return new ClaimDto(r.task().getSlug(), r.who(), r.points(), r.completion().getId(), r.pot(),
+                    r.participants().stream().map(c -> new ParticipantDto(c.getUserSub(), c.getUserName(),
+                            c.getPoints(), c.isClaimer())).toList(),
+                    r.task().claimableAt());
+        }
+    }
+
+    public record ParticipantDto(String sub, String name, int points, boolean claimer) {
     }
 
     public record MeDto(String sub, String name, Set<String> authorities, Set<Perm> permissions,
@@ -99,10 +115,10 @@ public class ApiController {
         service.archive(auth, slug);
     }
 
+    /** Body is optional: {@code {"coClaimers":["bob"],"data":{"use-by":"2026-12-12"}}}. 409 during dead time. */
     @PostMapping("/tasks/{slug}/claim")
-    ClaimDto claim(@PathVariable String slug, Authentication auth) {
-        TaskService.ClaimResult r = service.claim(auth, slug);
-        return new ClaimDto(r.task().getSlug(), r.who(), r.points());
+    ClaimDto claim(@PathVariable String slug, @RequestBody(required = false) ClaimRequest body, Authentication auth) {
+        return ClaimDto.of(service.claim(auth, slug, body == null ? ClaimRequest.NONE : body));
     }
 
     /** Claim during dead time: 409 with the time it becomes claimable. */

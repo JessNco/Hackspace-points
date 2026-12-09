@@ -16,7 +16,8 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "completion", indexes = {
         @Index(name = "completion_task_done", columnList = "task_id, doneAt"),
-        @Index(name = "completion_user_done", columnList = "userSub, doneAt")})
+        @Index(name = "completion_user_done", columnList = "userSub, doneAt"),
+        @Index(name = "completion_claim_group", columnList = "claimGroupId")})
 public class Completion {
 
     @Id
@@ -41,15 +42,35 @@ public class Completion {
     @Column(nullable = false)
     private Instant doneAt;
 
+    /** Shared by all participants' rows of one claim (joint claims). Null on rows from before joint claims. */
+    @Column(length = 36)
+    private String claimGroupId;
+
+    /** Who pressed the button. Equal to {@link #userSub} on the claimer's own row. */
+    @Column(nullable = false, length = 255)
+    private String claimerSub;
+
     protected Completion() {
     }
 
     public Completion(Task task, String userSub, String userName, int points, Instant doneAt) {
+        this(task, userSub, userName, points, doneAt, null, userSub);
+    }
+
+    public Completion(Task task, String userSub, String userName, int points, Instant doneAt, String claimGroupId,
+                      String claimerSub) {
         this.task = task;
         this.userSub = userSub;
         this.userName = userName;
         this.points = points;
         this.doneAt = doneAt;
+        this.claimGroupId = claimGroupId;
+        this.claimerSub = claimerSub;
+    }
+
+    /** True on the row of the member who made the claim (as opposed to a co-claimer's row). */
+    public boolean isClaimer() {
+        return userSub.equals(claimerSub);
     }
 
     public Long getId() { return id; }
@@ -58,4 +79,6 @@ public class Completion {
     public String getUserName() { return userName; }
     public int getPoints() { return points; }
     public Instant getDoneAt() { return doneAt; }
+    public String getClaimGroupId() { return claimGroupId; }
+    public String getClaimerSub() { return claimerSub; }
 }
