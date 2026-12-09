@@ -70,12 +70,27 @@ class HtmxFrontendTest {
                 containsString("<noscript><meta http-equiv=\"refresh\" content=\"60\"></noscript>"),
                 containsString("hx-get=\"/fragments/tasks\""),
                 containsString("hx-get=\"/fragments/leaderboards\""),
-                containsString("hx-trigger=\"every 20s\""),
+                containsString("hx-trigger=\"every 20s, sse:task.created"),
                 containsString("/js/htmx.min.js"),
                 containsString("rel=\"manifest\""))));
         mvc.perform(get("/t/" + t.getSlug())).andExpect(content().string(allOf(
                 containsString("hx-get=\"/fragments/task/" + t.getSlug() + "/points\""),
                 not(containsString("http-equiv=\"refresh\"")))));
+    }
+
+    @Test
+    void pagesConnectToTheLiveUpdateStream() throws Exception {
+        Task t = task("Live");
+        String connect = "hx-ext=\"sse\" sse-connect=\"/events\"";
+        for (String page : new String[] {"/", "/t/" + t.getSlug(), "/kiosk", "/leaderboard"}) {
+            mvc.perform(get(page)).andExpect(status().isOk()).andExpect(content().string(allOf(
+                    containsString(connect), containsString("/js/htmx-ext-sse.min.js"),
+                    containsString("sse:task.claimed delay:200ms"))));
+        }
+        // the kiosk keeps its no-JS meta refresh; a past season's leaderboard never changes: no stream
+        mvc.perform(get("/kiosk")).andExpect(content().string(containsString("http-equiv=\"refresh\" content=\"30\"")));
+        mvc.perform(get("/leaderboard?season=2020-Q1")).andExpect(content().string(allOf(
+                not(containsString("sse-connect")), not(containsString("hx-get=")))));
     }
 
     // ---------------------------------------------------------------- fragments
@@ -85,7 +100,7 @@ class HtmxFrontendTest {
         Task t = task("Fragment me");
         mvc.perform(hx(get("/fragments/tasks"), "http://localhost/")).andExpect(status().isOk())
                 .andExpect(content().string(allOf(containsString("id=\"task-list\""), containsString("Fragment me"),
-                        containsString("hx-trigger=\"every 20s\""), not(containsString("<html")), not(containsString("<header")))));
+                        containsString("hx-trigger=\"every 20s, sse:task.created"), not(containsString("<html")), not(containsString("<header")))));
         mvc.perform(get("/fragments/leaderboards")).andExpect(status().isOk())
                 .andExpect(content().string(allOf(containsString("id=\"leaderboards\""), containsString("This season ("))));
         mvc.perform(get("/fragments/task/" + t.getSlug() + "/points")).andExpect(status().isOk())

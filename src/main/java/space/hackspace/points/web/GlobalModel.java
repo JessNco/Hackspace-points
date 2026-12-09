@@ -11,6 +11,18 @@ import space.hackspace.points.security.CurrentUser;
 @ControllerAdvice
 public class GlobalModel {
 
+    private final boolean liveUpdates;
+
+    public GlobalModel(space.hackspace.points.events.EventsProperties events) {
+        this.liveUpdates = events.sse().enabled();
+    }
+
+    /** Pages connect to /events (htmx SSE extension) only when the stream is enabled. */
+    @ModelAttribute("liveUpdates")
+    boolean liveUpdates() {
+        return liveUpdates;
+    }
+
     @ModelAttribute("user")
     CurrentUser user() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();

@@ -54,6 +54,28 @@
     }
   });
 
+  // Live updates (htmx SSE extension, sse-connect="/events"): fragments re-render on events, so the 20 s polls are
+  // only a fallback. While the stream is open, let only every third poll of an element through (about once a
+  // minute). After the stream comes back from an error, fire hp:resync so the fragments catch up on anything
+  // missed meanwhile (hx-trigger="... hp:resync from:body").
+  var live = false, broken = false;
+  document.addEventListener('htmx:sseOpen', function () {
+    live = true;
+    if (broken) {
+      broken = false;
+      htmx.trigger(document.body, 'hp:resync');
+    }
+  });
+  document.addEventListener('htmx:sseError', function () { live = false; broken = true; });
+  document.addEventListener('htmx:sseClose', function () { live = false; });
+  document.addEventListener('htmx:confirm', function (e) {
+    // polls are the requests htmx makes without a triggering event
+    if (e.detail.triggeringEvent || e.detail.verb !== 'get') return;
+    var el = e.detail.elt;
+    el.__hpPolls = (el.__hpPolls || 0) + 1;
+    if (live && el.__hpPolls % 3 !== 0) e.preventDefault();
+  });
+
   // Installable PWA: the worker only ever caches static assets (see /sw.js).
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {

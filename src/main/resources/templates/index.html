@@ -3,11 +3,12 @@
 <head th:replace="~{fragments :: head('Hackspace Points', true)}"></head>
 <body hx-boost="true">
 <header th:replace="~{fragments :: header}"></header>
-<main>
+<main hx-ext="sse" th:attr="sse-connect=${liveUpdates} ? @{/events} : null">
     <div th:replace="~{fragments :: flash}"></div>
     <div class="grid">
         <section id="task-list" th:fragment="taskList"
-                 th:hx-get="@{/fragments/tasks}" hx-trigger="every 20s" hx-swap="outerHTML">
+                 th:hx-get="@{/fragments/tasks}"
+                 hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
             <div class="card" th:each="t : ${tasks}">
                 <div class="task">
                     <div class="grow">
@@ -24,7 +25,8 @@
             </div>
         </section>
         <aside id="leaderboards" th:fragment="leaderboards"
-               th:hx-get="@{/fragments/leaderboards}" hx-trigger="every 20s" hx-swap="outerHTML">
+               th:hx-get="@{/fragments/leaderboards}"
+               hx-trigger="every 20s, sse:task.claimed delay:200ms, sse:task.archived delay:200ms, hp:resync from:body" hx-swap="outerHTML">
             <div class="card"><h3><a th:href="@{/leaderboard}" th:text="|🏆 This season (${season.label})|">🏆 This season (2026-Q4)</a></h3>
                 <table>
                     <tr th:each="r, i : ${seasonBoard}"><td th:text="${i.count}">1</td><td th:text="${r.userName}">alice</td><td class="r" th:text="${r.total}">10</td></tr>

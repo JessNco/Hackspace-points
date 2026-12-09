@@ -8,11 +8,19 @@
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <link rel="stylesheet" th:href="@{/css/features.css}">
     <script th:src="@{/js/theme.js}"></script>
+    <!-- live updates (current season only): htmx + SSE extension re-render the boards after a claim -->
+    <meta name="htmx-config"
+          content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false}'>
+    <script th:src="@{/js/htmx.min.js}" defer></script>
+    <script th:src="@{/js/htmx-ext-sse.min.js}" defer></script>
 </head>
 <body>
 <header th:replace="~{fragments :: header}"></header>
-<main>
-    <div class="grid">
+<main hx-ext="sse" th:attr="sse-connect=${liveUpdates and isCurrent} ? @{/events} : null">
+    <div class="grid" id="board-live"
+         th:attr="hx-get=${isCurrent} ? @{/leaderboard(season=${selected.label})} : null,
+                  hx-select=${isCurrent} ? '#board-live' : null, hx-swap=${isCurrent} ? 'outerHTML' : null,
+                  hx-trigger=${isCurrent} ? 'sse:task.claimed delay:200ms, sse:task.archived delay:200ms' : null">
         <section>
             <div class="card">
                 <form method="get" th:action="@{/leaderboard}" class="season-pick">

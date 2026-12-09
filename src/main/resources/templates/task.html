@@ -3,13 +3,14 @@
 <head th:replace="~{fragments :: head(${task.name}, false)}"></head>
 <body hx-boost="true">
 <header th:replace="~{fragments :: header}"></header>
-<main>
+<main hx-ext="sse" th:attr="sse-connect=${liveUpdates} ? @{/events} : null">
     <div th:replace="~{fragments :: flash}"></div>
     <div class="card center">
         <h2 th:text="${task.name}">Empty the bins</h2>
         <p th:if="${!#strings.isEmpty(task.description)}" th:text="${task.description}">desc</p>
         <div id="task-points" th:fragment="points"
-             th:hx-get="@{/fragments/task/{s}/points(s=${task.slug})}" hx-trigger="every 20s" hx-swap="outerHTML">
+             th:hx-get="@{/fragments/task/{s}/points(s=${task.slug})}"
+             hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
         <div class="pts big" th:text="${task.points}">0</div>
         <div class="mut">points up for grabs right now</div>
         <div class="barwrap"><div class="bar" th:classappend="${task.overdue} ? 'over'"><i th:style="|width:${task.barPercent}%|"></i></div></div>

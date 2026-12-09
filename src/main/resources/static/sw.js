@@ -4,14 +4,16 @@
 // /api/**, /fragments/** and anything else not on the allowlist below are never stored: the worker doesn't even
 // call respondWith() for them, except that a failed page navigation is answered with the static offline page.
 // (A service worker cannot see Set-Cookie headers, so the allowlist is the guarantee; the server sets no
-// cookies on these paths.)
-const CACHE = 'hp-static-v1';
+// cookies on these paths.) The live-update stream (/events, an EventSource request) is never touched either: it is
+// not on the allowlist, and is not a navigation.
+const CACHE = 'hp-static-v2';
 const PRECACHE = [
   '/offline.html',
   '/css/app.css',
   '/js/theme.js',
   '/js/app.js',
   '/js/htmx.min.js',
+  '/js/htmx-ext-sse.min.js',
   '/manifest.webmanifest',
   '/icons/icon.svg',
   '/icons/icon-192.png',

@@ -3,7 +3,8 @@
 <head th:fragment="head(title, refresh)">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <!-- With JS, htmx polls the changing parts of the page (hx-trigger="every 20s"); without JS, reload. -->
+    <!-- With JS, htmx refreshes the changing parts of the page on live updates (server-sent events from /events,
+         htmx SSE extension) and polls them as a fallback (hx-trigger="every 20s"); without JS, reload. -->
     <noscript th:if="${refresh}"><meta http-equiv="refresh" content="60"></noscript>
     <noscript><style>#theme-toggle { display: none }</style></noscript>
     <title th:text="${title}">Hackspace Points</title>
@@ -20,6 +21,7 @@
     <link rel="stylesheet" th:href="@{/css/claim.css}">
     <script th:src="@{/js/theme.js}"></script>
     <script th:src="@{/js/htmx.min.js}" defer></script>
+    <script th:src="@{/js/htmx-ext-sse.min.js}" defer></script>
     <script th:src="@{/js/app.js}" defer></script>
 </head>
 <body>

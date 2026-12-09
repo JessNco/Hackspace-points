@@ -10,8 +10,16 @@
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <link rel="stylesheet" th:href="@{/css/features.css}">
     <script th:src="@{/js/theme.js}"></script>
+    <!-- live updates: htmx + SSE extension re-render the kiosk body as soon as something happens -->
+    <meta name="htmx-config"
+          content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false}'>
+    <script th:src="@{/js/htmx.min.js}" defer></script>
+    <script th:src="@{/js/htmx-ext-sse.min.js}" defer></script>
 </head>
 <body class="kiosk">
+<div hx-ext="sse" th:attr="sse-connect=${liveUpdates} ? @{/events} : null">
+<div id="kiosk-live" th:hx-get="@{/kiosk}" hx-select="#kiosk-live" hx-swap="outerHTML"
+     hx-trigger="sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms">
 <div class="k-top">
     <span class="k-brand">🛠️ Hackspace Points</span>
     <span class="k-alert" th:if="${urgentCount > 0}"
@@ -45,6 +53,8 @@
         </ol>
         <p th:if="${#lists.isEmpty(board)}" class="k-empty">Nobody yet this season. Be the first!</p>
     </aside>
+</div>
+</div>
 </div>
 </body>
 </html>
