@@ -527,7 +527,23 @@ and "Live updates" describe the behaviour; this is the hand-off.
 - Test profile: random `hackspace.events.region` per context (cached contexts share the DB and would take each
   other's messages), 50 ms polls, small Hikari pools (the full suite on Postgres exhausted `max_connections=100`).
 
-VERIFICATION_PLACEHOLDER
+Verification (2026-12-09):
+- `mvn package` on H2: 185 tests, 0 failures, 5 skipped (DB-gated). Whole suite against external databases
+  (before `MemberTrackingTest` was added, so 184): PostgreSQL 17 184/0 failures (3 skipped:
+  `ExternalDatabaseTest`, MySQL/MariaDB only), MySQL 8.4 184/0 (1 skipped: the Postgres LISTEN test), MariaDB 11.4 184/0 (1 skipped: same).
+- Two instances on one database, webhook + log sinks, SSE readers on both, headless Chromium (`dev/e2e/sse.mjs`) on
+  B while changing on A:
+  - PostgreSQL, `postgres` transport: create on A → event on B's stream 84–358 ms after the request was sent (first,
+    cold: 1.95 s), often before A's HTTP response; claim 276 ms. Chromium on B: index 731 ms, kiosk 642 ms, task page
+    341 ms (6/6). 15 events: 15 webhook POSTs, 15 distinct ids, 0 duplicates, log sink split A 13 / B 2; both streams
+    saw all 15; 0 ERROR lines. `kill -9` of the instance inside a (slow) webhook call: the other instance delivered the
+    same event id again 1 s later (2 POSTs, same id: at least once, as documented).
+  - MySQL 8.4, `jdbc` transport: B's stream 476–498 ms after create (first 1.18 s), claim 586 ms; Chromium on B
+    1138 / 666 / 977 ms (6/6). 15 events, 15 POSTs, 0 duplicates; 0 ERROR lines.
+- The two-instance and external-database runs predate two small fixes (poll thinning in `app.js`, no member upsert on
+  async dispatch) and the H2 `DB_CLOSE_ON_EXIT=FALSE` default; the H2 runs include them.
+- e2e on H2: scenario.mjs 62/62 with JS and 62/62 with `JS=off`, pages.mjs 32/32, htmx.mjs 38/38, sse.mjs 6/6; 0 ERROR
+  lines in the app logs, shutdown included.
 
 Open items:
 - MQTT broadcast transport (only documented as future).
