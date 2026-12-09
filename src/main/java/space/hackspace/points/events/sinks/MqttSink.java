@@ -30,7 +30,7 @@ import space.hackspace.points.spi.SinkContext;
  * {@code <prefix>/state/<slug>} (cleared when the task is archived), so a dashboard that connects later sees it.
  * <p>
  * Connects in the background and reconnects automatically: a missing broker never blocks startup or requests;
- * events published while disconnected are dropped (logged).
+ * an event that arrives while disconnected fails and is retried by the outbox.
  */
 public class MqttSink implements EventSink {
 

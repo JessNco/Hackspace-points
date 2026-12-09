@@ -1,6 +1,11 @@
 spring:
   datasource:
     url: jdbc:h2:mem:points;DB_CLOSE_DELAY=-1
+    # Spring keeps every test application context (a dozen) open with its pool: with Hikari's default 10 idle
+    # connections each, the whole suite against PostgreSQL (max_connections 100) ran out of connections
+    hikari:
+      maximum-pool-size: 6
+      minimum-idle: 1
   security:
     oauth2:
       client:

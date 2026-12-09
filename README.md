@@ -123,8 +123,14 @@ The UI is server-rendered Thymeleaf with plain HTML forms and works **completely
 
 - `hx-boost` on `<body>`: links and forms load via AJAX and swap the body; the server still answers with
   POST-redirect-GET, so the no-JS path is the same code. Login/logout opt out (they redirect to the IdP).
-- The front-page task list and leaderboards, and a task's points block, poll their fragment endpoints
-  (`/fragments/tasks`, `/fragments/leaderboards`, `/fragments/task/<slug>/points`) every 20 s. Without JS the
+- **Live updates.** The front-page task list and leaderboards, and a task's points block, re-render from their
+  fragment endpoints (`/fragments/tasks`, `/fragments/leaderboards`, `/fragments/task/<slug>/points`) as soon as
+  an event arrives on the server-sent event stream `GET /events` (htmx SSE extension, `hx-ext="sse"`,
+  `hx-trigger="sse:task.claimed delay:200ms, ..."`). The kiosk and the current season's leaderboard re-render
+  their boards the same way (the kiosk keeps its 30 s meta refresh). A claim on any instance shows up on every
+  open page within about a second (see [Live updates](#live-updates-server-sent-events)).
+- They also still poll every 20 s as a fallback; while the stream is open `app.js` lets only every third poll
+  through, and after the stream recovers from an error it re-polls everything once (`hp:resync`). Without JS the
   front page has a 60 s `<meta refresh>` inside `<noscript>`.
 - Delete asks with `hx-confirm`; without JS, "Remove task" opens a confirmation page (`GET /t/<slug>/delete`)
   whose form does the POST.
@@ -141,12 +147,15 @@ htmx is vendored, no CDN: `static/js/htmx.min.js` is **htmx.org 2.0.11** from th
 (`https://registry.npmjs.org/htmx.org/-/htmx.org-2.0.11.tgz`, integrity
 `sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==`, verified),
 `dist/htmx.min.js` sha256 `d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717`. Licence alongside.
+`static/js/htmx-ext-sse.min.js` is **htmx-ext-sse 2.2.4** (`https://registry.npmjs.org/htmx-ext-sse/-/htmx-ext-sse-2.2.4.tgz`,
+for htmx 2.x), its `dist/sse.min.js` (sha256 `98a46496de0c3605fbffdce9167ba427bdd9553184f83f149c261891a92c0136`)
+with a one-line banner comment added; licence (0BSD) in `htmx-ext-sse.LICENSE.txt`.
 
 **Installable (PWA):** `/manifest.webmanifest`, icons in `static/icons/` (SVG; 192/512 PNG, normal and maskable;
 the PNGs were rendered from the SVGs with headless Chromium), and a service worker `/sw.js`. The worker caches
 **static assets only** (`/css`, `/js`, `/icons`, the manifest and `/offline.html`), network-first. Page
-navigations always go to the network, with the offline page as fallback. It never stores pages, `/api/**` or
-`/fragments/**`. Browsers only install over HTTPS (or `localhost`).
+navigations always go to the network, with the offline page as fallback. It never stores pages, `/api/**`,
+`/fragments/**` or the `/events` stream (not on the allowlist, so the worker leaves it to the browser). Browsers only install over HTTPS (or `localhost`).
 
 ## Configuration
 
@@ -165,6 +174,11 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `HACKSPACE_PLUGIN_DIR` | – | Directory of drop-in `EventSink` jars |
 | `HACKSPACE_EVENTS_SCHEDULER` / `HACKSPACE_EVENTS_SCAN_INTERVAL` | `true` / `30s` | Time-based events (claimable/due/maxed) |
 | `HACKSPACE_EVENTS_LOG` | `false` | Log every event as JSON |
+| `HACKSPACE_EVENTS_BROADCAST` | `local` | Live-update transport between instances: `local` (one instance), `jdbc` (any database, polled), `postgres` (LISTEN/NOTIFY). See [Live updates](#live-updates-server-sent-events) |
+| `HACKSPACE_EVENTS_BROADCAST_POLL` | `1s` | `jdbc`: how often each instance reads new live updates (`postgres`: fallback re-read every 5×) |
+| `HACKSPACE_EVENTS_POLL_INTERVAL` / `HACKSPACE_EVENTS_MAX_ATTEMPTS` | `1s` / `8` | Event delivery to sinks: outbox poll interval; attempts per event and sink before giving up |
+| `HACKSPACE_EVENTS_REGION` | `hackspace-points` | Rows of this app in `INT_CHANNEL_MESSAGE`; must be the same on every instance |
+| `HACKSPACE_SSE_ENABLED` / `HACKSPACE_SSE_MAX_CLIENTS` | `true` / `500` | Server-sent event streams `/events` and `/api/v1/events`; open streams per instance (more get 503) |
 | `HACKSPACE_MQTT_ENABLED` | `false` | MQTT sink. Also `HACKSPACE_MQTT_URI` (`tcp://localhost:1883`), `_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_TOPIC_PREFIX` (`hackspace/points`), `_QOS` (`1`), `_RETAIN_STATE` (`false`) |
 | `HACKSPACE_EVENTS_WEBHOOKS_<n>_URL` / `_FORMAT` / `_EVENTS` | – / `generic` | Webhooks; format `generic`, `discord` or `slack`; events = comma-separated types (empty = all) |
 | `HACKSPACE_PUBLIC_BASE_URL` | – | Absolute base for QR codes and calendar links, e.g. `https://points.example.org`. Empty = from the request (X-Forwarded-* honoured). **Set it in production**: then a forged `X-Forwarded-Host` can't change QR/calendar links, and calendar UIDs don't depend on the hostname used |
@@ -237,6 +251,12 @@ The backend is stateless, so any instance can serve any request:
 - Point every instance at the same PostgreSQL, MySQL or MariaDB database, put them behind any load balancer (no sticky sessions needed),
   and give each its own `MANAGEMENT_PORT` if they share a host.
 - Time-based events are claimed in the database, so each one is emitted by exactly one instance.
+- Events go through a transactional outbox in the database; whichever instance polls first delivers each one to
+  the sinks (see [Events](#events-and-notifications)). Configure the **same sinks on every instance**: an instance
+  fans out the events it picks up to the sinks *it* has.
+- Live updates (SSE) need a shared transport: set `HACKSPACE_EVENTS_BROADCAST=postgres` on PostgreSQL or `jdbc` on
+  MySQL/MariaDB (the default `local` only reaches browsers connected to the instance that made the change). Clocks
+  should be NTP-synced (the `jdbc` reader tolerates 10 s of skew).
 - Per-instance caches (the UMA protection-API token, resource ids) are fine to keep.
 
 ## Events and notifications
@@ -260,21 +280,43 @@ Events, all with a JSON payload:
 
 `task.url` is set when `hackspace.public-base-url` is configured.
 
-**Delivery.** Events are handed to the sinks *after the database transaction commits*, so nothing is sent for a
-change that rolled back. Each sink has its own background thread and bounded queue: a slow, failing or unreachable
-sink never slows down or breaks a request, and never affects the other sinks. Delivery is **at most once**: an event
-is not retried if a sink fails (webhooks get one immediate retry on connection-level failures, not on HTTP error statuses or timeouts), and events still queued when the
-process stops are lost. The time-based events come from a scheduler that runs on every instance. Each transition is
-claimed with a compare-and-set `UPDATE` on `task_alert`, so exactly one instance emits it. Tasks are tracked from the
-first scan that sees them, so levels a task had already reached are not announced (no alert flood on first deploy).
-Delivery counts are in the `hackspace_events_delivered_total{sink,result}` metric on the management port.
+**Delivery: transactional outbox, at least once.** All event traffic goes through
+[Spring Integration](https://docs.spring.io/spring-integration/reference/) channels backed by its
+`INT_CHANNEL_MESSAGE` table (Flyway `V22`):
+
+1. **`events.delivery`** (JDBC queue, the outbox). The event is written *in the same transaction* as the claim or
+   task change. A rollback writes nothing; a commit can't lose it, even if the process dies right after.
+2. **Fan-out.** Any instance polls the outbox (every `1s`) and, in one transaction, copies each event into one queue
+   per sink, `events.sink.<name>`.
+3. **Delivery.** Every instance polls every sink's queue on a thread of its own and calls `deliver` *inside the
+   poll's transaction*: the message is only removed when `deliver` returns. Polling uses
+   `SELECT … FOR UPDATE SKIP LOCKED` (PostgreSQL, MySQL 8, MariaDB 10.6+), so instances compete for messages
+   without blocking each other and each event reaches each sink once, unless a delivery fails or an instance dies
+   mid-delivery (then it is delivered again). Poll transactions run at READ COMMITTED so a slow sink never holds
+   locks that would delay a claim (tested on MySQL).
+4. **Per-sink retries.** If `deliver` throws, only that sink's copy is re-queued (at the back, attempt + 1) and the
+   sink pauses on this instance (5 s, doubling up to 5 min while it keeps failing). Other sinks are not affected and
+   **never get an event twice because another sink failed**. Each configured webhook is its own sink
+   (`webhook-<8 hex of the URL's SHA-256>`, logged at startup) for the same reason. After 8 attempts
+   (`HACKSPACE_EVENTS_MAX_ATTEMPTS`) the event is given up for that sink (WARN). Undeliverable messages older than
+   7 days (e.g. for a sink no instance has any more) are deleted.
+5. **Live updates**: `events.broadcast`, see below.
+
+So **sinks must tolerate duplicates**: de-duplicate on the event `id` (a UUID) if it matters. Ordering per sink is
+best effort (FIFO on one instance; retries and several instances can reorder). On H2 (single instance) the same
+queues are used without row locks. The time-based events come from a scheduler that runs on every instance. Each
+transition is claimed with a compare-and-set `UPDATE` on `task_alert`, so exactly one instance emits it, and the
+event is written to the outbox in that same transaction. Tasks are tracked from the first scan that sees them, so
+levels a task had already reached are not announced (no alert flood on first deploy).
+Delivery counts are in the `hackspace_events_delivered_total{sink,result="ok|retry|failed"}` metric on the
+management port.
 
 **Built-in sinks** (all off by default):
 
 - **MQTT** (Eclipse Paho): each event goes to `<prefix>/<event>/<slug>`, e.g. `hackspace/points/claimed/empty-the-bins`
   (`<event>` without the `task.` prefix), not retained. With `HACKSPACE_MQTT_RETAIN_STATE=true` the task's current
   state is also published retained to `<prefix>/state/<slug>` (cleared when the task is removed). The sink connects in
-  the background and reconnects by itself; events published while disconnected are dropped.
+  the background and reconnects by itself; events that arrive while it is disconnected fail and are retried.
 - **Webhooks**: `generic` posts the event JSON; `discord` posts `{"content": "alice did **Empty the bins** for 15
   points"}`; `slack` posts `{"text": …}`. Filter with `events`. In YAML:
   ```yaml
@@ -284,6 +326,38 @@ Delivery counts are in the `hackspace_events_delivered_total{sink,result}` metri
       events: [task.claimed, task.maxed]
   ```
 - **Log**: every event as JSON at INFO (logger `space.hackspace.points.events`).
+
+### Live updates (server-sent events)
+
+`GET /events` (for the pages) and `GET /api/v1/events` (API clients; in the OpenAPI spec) stream every event as
+[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
+
+```
+id: 6f1c…
+event: task.claimed
+data: {"id":"6f1c…","type":"task.claimed","occurredAt":"…","task":{"slug":"empty-the-bins",…},"participants":[{"name":"alice","points":15}],"points":15}
+```
+
+- **Access** mirrors the pages and the read API: anonymous under public-read; otherwise a login session (`/events`,
+  `401` without one, no login redirect) or a bearer token (`/api/v1/events`). The payload is the event JSON
+  **without the participants' `sub`** (IdP ids the pages never show).
+- A `: hb` comment every 25 s keeps proxies from closing idle streams; streams end after 30 min and browsers
+  reconnect (`retry: 5000`). At most 500 streams per instance (`503` beyond). Behind nginx, `X-Accel-Buffering: no`
+  is sent; turn proxy buffering off for `/events` with other proxies.
+- **Best effort**: a missed live update only delays the page until the next event or fallback poll; reconnecting
+  pages re-poll. API clients should re-read `/api/v1/tasks` after a reconnect.
+- **Between instances** the events travel through the `events.broadcast` channel, transport set by
+  `HACKSPACE_EVENTS_BROADCAST`:
+  - `local` (default): in memory, for a single instance (H2).
+  - `jdbc`: each event is also written to `INT_CHANNEL_MESSAGE` (in the publishing transaction); every instance reads
+    new rows every second with a non-destructive query (its own cursor, re-reading a 10 s look-back window and
+    de-duplicating by id, so rows committed out of order are not missed) and pushes them to its streams. Rows are
+    deleted after 5 minutes. Works on every database; about 1–2 s latency.
+  - `postgres`: the same rows, but the `V22` trigger sends `NOTIFY` on every insert and each instance `LISTEN`s, so
+    updates arrive at once (polling every 5 s only as a fallback). The LISTEN connection is opened outside the
+    connection pool (a dedicated JDBC connection from the same `DATABASE_URL`/user, kept for the app's lifetime and
+    re-opened if it breaks), so give the database user one extra connection per instance.
+  - MQTT as a transport is not implemented (possible future work: the MQTT sink already talks to a broker).
 
 ### Writing a notification plugin
 
@@ -303,7 +377,7 @@ public class MatrixSink implements EventSink {
 
     @Override public void deliver(PointsEvent e) throws Exception {
         // e.type(), e.task().name(), e.participants(), e.points(), e.json() ...
-        // use timeouts; throwing just logs and drops this event for this sink
+        // use timeouts; throwing means "retry later" (at least once: dedupe on e.id() if it matters)
     }
 }
 ```
@@ -312,12 +386,14 @@ Add `META-INF/services/space.hackspace.points.spi.EventSink` containing `org.exa
 app's classes (`javac -cp target/classes` or `-cp target/hackspace-points-0.2.0.jar.original`; the repackaged Boot
 jar itself doesn't work as a compile classpath), package it as a jar,
 put it in `HACKSPACE_PLUGIN_DIR` and restart. The log shows `Event sink 'matrix' started`. Plugins need a public no-arg
-constructor and run on their own thread. Inside the app (or a fork), any Spring bean implementing `EventSink` is picked up too.
+constructor; each sink is polled on a thread of its own, and a sink's `deliver` runs inside a database transaction,
+so return within seconds (the transaction holds a pooled connection meanwhile). Inside the app (or a fork), any Spring bean implementing `EventSink` is picked up too.
 
 ## Metrics
 
 - **Management port** (`MANAGEMENT_PORT`, default `9190` (not 9090, which Cockpit and Prometheus itself use), bound to `127.0.0.1`): `/actuator/prometheus` has
-  everything (JVM, HTTP, DB pool, Spring Session, event delivery and the task metrics), plus `/actuator/health`,
+  everything (JVM, HTTP, DB pool, Spring Session, event delivery `hackspace_events_delivered_total{sink,result}`, open
+  SSE streams `hackspace_sse_clients` and the task metrics), plus `/actuator/health`,
   `/actuator/info` and `/actuator/metrics`. There's no auth on that port, so don't expose it publicly.
 - **Public `GET /metrics`** on the main port has **only task-level metrics**. It's anonymous when public-read is on,
   otherwise it needs a bearer token (`401` without one):
@@ -362,3 +438,4 @@ OpenAPI spec: `/api/v1/openapi.json`, interactive docs: `/api/docs`. Within v1 f
 | `DELETE /api/v1/tasks/{slug}` | delete |
 | `POST /api/v1/tasks/{slug}/claim`, optional body `{"coClaimers":["bob"],"data":{"use-by":"2026-12-12"}}`; `409` during dead time | claim |
 | `GET /api/v1/me[?task=slug]` | any authenticated |
+| `GET /api/v1/events`: live event stream (server-sent events, see [Live updates](#live-updates-server-sent-events)) | public (if public-read), else any authenticated |

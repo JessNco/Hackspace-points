@@ -308,7 +308,8 @@ Decisions and deviations:
 
 Open questions / follow-ups:
 - Q: MQTT broker details, auth/TLS, QoS and whether to retain state (defaults: no auth, QoS 1, no retain).
-- Q: is at-most-once delivery acceptable for webhooks/Discord, or do we want the outbox?
+- ~~Q: is at-most-once delivery acceptable for webhooks/Discord, or do we want the outbox?~~ Resolved: outbox built,
+  see "Events via Spring Integration" below.
 - Spring Session serialises with JDK serialization: Spring Security upgrades can invalidate stored sessions (users log in
   again). Consider the JSON serializer if that becomes annoying.
 - Stream A: when dead time lands, `TaskAlertScanner.level()` picks up the real `isClaimable`. Joint claims should call
@@ -487,6 +488,55 @@ Open items:
   when the JVM isn't in Europe/London (on any database). Use the configured zone in the test.
 - Flyway 11.7 warns that MySQL 8.4 / MariaDB 11.4 are newer than it has tested; goes away with a newer Flyway (Boot 4).
 - No CI runs the MySQL/MariaDB suite yet (needs containers).
+
+## Events via Spring Integration: outbox + live updates (SSE): DONE (2026-12-09, branch `sse-integration`)
+
+Resolves the outbox question (C, [open questions (c)](design/open-questions.md)). README "Events and notifications"
+and "Live updates" describe the behaviour; this is the hand-off.
+
+- **Channels** (`events/EventChannelsConfig`): `events.delivery` = `QueueChannel` over a `JdbcChannelMessageStore`
+  (table `INT_CHANNEL_MESSAGE`, Flyway V22 per vendor; `spring.integration.jdbc.initialize-schema=never`), written by
+  `TaskEvents` inside the business transaction. `EventDispatcher` (started on `ApplicationReadyEvent`, after the sinks)
+  registers via `IntegrationFlowContext` a fan-out poller (outbox → `events.sink.<name>` JDBC queues) and one poller
+  per sink, each on its own single-thread `ThreadPoolTaskScheduler` (Boot's shared scheduler has one thread).
+  Poll transactions: a private `DataSourceTransactionManager` (not a bean, so the JPA one stays the only
+  `PlatformTransactionManager`), READ COMMITTED.
+- **Per-sink semantics**: failure → re-queue that sink's copy with `hp_attempt + 1` in the same transaction, and pause
+  the sink on this instance (`BackoffTrigger`, 5 s doubling to 5 min). Later messages of the same poll roll back
+  untouched (`SinkPaused`). Given up after `max-attempts` (8): WARN + `result="failed"`. Healthy sinks never see
+  duplicates; each webhook is its own sink (`WebhookSink.perHook`, `EventDispatcher.SinkGroup`). The SPI is unchanged
+  (javadoc now says at least once, dedupe on `PointsEvent.id`; the name is the queue identity).
+- **Query providers**: Postgres = stock (`DELETE … RETURNING` with SKIP LOCKED); H2 = stock (no locks, single
+  instance); MySQL **and MariaDB** = `MySqlEventQueryProvider`: stock `… LIMIT 1 FOR UPDATE SKIP LOCKED`, but the
+  DELETE forces `INT_CHANNEL_MSG_DELETE_IDX`. Without it MariaDB 11.4 deleted via the primary-key range of the whole
+  queue and waited for the other consumer's locked row (found by `EventChannelsDatabaseTest`).
+- **Broadcast**: `events.broadcast` = in-memory `PublishSubscribeChannel` on every instance; `SseHub` subscribes.
+  `BroadcastTransport` = `local` (after commit) or `JdbcBroadcast` (`jdbc`/`postgres`: row in the business
+  transaction, per-instance non-destructive reader with a 10 s look-back + id dedupe, 5 min retention; `postgres` adds
+  `PostgresChannelMessageTableSubscriber` LISTEN on a `DriverManager` connection, outside Hikari, as a wake-up).
+  Postgres' `PostgresSubscribableChannel` was **not** used: it consumes destructively (one instance per message).
+  MQTT transport not built.
+- **SSE** (`web/SseHub`, `web/EventStreamController`): `/events` + `/api/v1/events`, `SseEmitter`, per-client
+  bounded queue drained on a virtual thread, heartbeat comment, timeout → complete, cap → 503, all streams completed
+  in `SmartLifecycle.stop()` (otherwise graceful shutdown waits for them). Security: `DispatcherType.ASYNC` permitted
+  in both chains; `/events` unauthenticated → 401 (not the login redirect); EventSource requests are not saved as the
+  post-login target (Spring Security already ignores `text/event-stream`). Payload drops participants' `sub`.
+- **Pages**: htmx-ext-sse 2.2.4 vendored; `hx-trigger="every 20s, sse:task.* delay:200ms, …, hp:resync from:body"`.
+  `app.js` lets only every third poll through while the stream is open and fires `hp:resync` after a reconnect.
+  Kiosk and current-season leaderboard load htmx now (re-render with `hx-select`); kiosk keeps meta refresh 30.
+- Test profile: random `hackspace.events.region` per context (cached contexts share the DB and would take each
+  other's messages), 50 ms polls, small Hikari pools (the full suite on Postgres exhausted `max_connections=100`).
+
+VERIFICATION_PLACEHOLDER
+
+Open items:
+- MQTT broadcast transport (only documented as future).
+- No dead-letter table: given-up deliveries are only logged/counted. No "at most once" fast path per sink.
+- A sink's `deliver` runs inside a DB transaction holding a pooled connection; a sink that hangs without a timeout
+  holds it (and its queue) on that instance. Built-in sinks have timeouts.
+- `jdbc` broadcast tolerates 10 s clock skew between instances (CREATED_DATE is the writer's clock).
+- Postgres LISTEN: if the database is down, Spring Integration's subscriber logs an ERROR per reconnect attempt (we
+  throttle attempts to one per 5 s).
 
 ## P2: agreed, later
 

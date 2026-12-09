@@ -41,6 +41,17 @@ node --experimental-websocket --no-warnings dev/e2e/pages.mjs  # stream D pages;
 node --experimental-websocket --no-warnings dev/e2e/htmx.mjs   # same DB, last: it deletes "Restock the tea"
 ```
 
+`sse.mjs` checks live updates (server-sent events, JS on, anonymous under public-read): the front page, the kiosk and
+a task page must show a task created, renamed and claimed through the API within `MAX_MS` (default 3000 ms), without a
+reload and long before the 20 s fallback poll. It creates and removes its own task and waits out the 1-minute dead
+time once, so it takes about 80 s and works on any database state. `CHANGE_URL` makes the changes on another
+instance (same database) to test the broadcast transport:
+
+```sh
+node --experimental-websocket --no-warnings dev/e2e/sse.mjs
+APP_URL=http://localhost:8082 CHANGE_URL=http://localhost:8081 CDP_PORT=9345 node --experimental-websocket --no-warnings dev/e2e/sse.mjs
+```
+
 `htmx.mjs` checks the JS-only behaviour: boosted navigation without a reload, polling that updates points after
 out-of-band API claims (it uses `tok.sh`), claim and delete via htmx, the boosted 403 page, an expired session
 turning into a full-page reload, and the PWA (manifest and installability via CDP, service worker, cache contents,

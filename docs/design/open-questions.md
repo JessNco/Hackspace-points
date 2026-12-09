@@ -9,7 +9,7 @@ Status: design, P2. Flyway range `V80–V89`. Each item gives the problem, a rec
 |---|---|---|---|
 | a | Calendar feed when public-read is off | Per-member secret feed URL `/calendar/<token>.ics`, SHA-256 hashed in a table, one per member, rotate = replace | S |
 | b | Should `/qr` be manager-only? | **No.** Keep it as is (public under public-read, login otherwise). | none |
-| c | Outbox versus at-most-once events | **Keep at-most-once** for now. Build the outbox (sketch below) only when a consumer needs reliability. | M, if ever |
+| c | Outbox versus at-most-once events | **Resolved (branch `sse-integration`): outbox built**, at-least-once, per-sink retries, with Spring Integration JDBC channels (see below) | done |
 | d | MQTT defaults | QoS 1, events never retained, retained state off, TLS via `ssl://` plus an optional CA file (hostname verification stays on), credentials from env, an LWT status topic | S |
 | e | Co-claimer eligibility gap | Snapshot "can claim" on the member at each authenticated request (roles mode), and give co-claimers a one-click "that wasn't me" | S–M |
 | f | Kiosk "urgent" with curves | One `Urgency` function in the domain (NEEDED > MAXED > DUE > CLAIMABLE > NONE), **time-based** (`dueRatio ≥ 1`), shared by the kiosk, scanner and metrics | S |
@@ -94,6 +94,21 @@ If a hackspace really wants it, add `hackspace.qr.require-manage=true` (roles: t
 `create` on `hackspace-points-tasks`, one decision), defaulting to false. Don't build it until someone asks.
 
 ## (c) Transactional outbox versus at-most-once after-commit delivery
+
+**Resolved (2026-12-09, branch `sse-integration`).** The user chose the outbox, together with live updates (SSE),
+built on Spring Integration rather than the hand-rolled tables sketched below. What was built (README "Events"):
+- `events.delivery`: a `JdbcChannelMessageStore` queue in `INT_CHANNEL_MESSAGE` (Flyway V22), written in the
+  publishing transaction. Any instance fans each event out to a JDBC queue per sink (`events.sink.<name>`); per-sink
+  pollers deliver inside the poll transaction with `FOR UPDATE SKIP LOCKED` (Postgres, MySQL 8, MariaDB 10.6+; H2
+  single-instance without locks) instead of the CAS leases below.
+- At least once; consumers dedupe on `PointsEvent.id`. A failing sink's copy is re-queued with attempt + 1 and the
+  sink pauses per instance with exponential backoff (5 s → 5 min), up to 8 attempts, then WARN + metric. Healthy
+  sinks never see duplicates because of it; each webhook is its own sink. Not built: an opt-in at-most-once fast
+  path (every sink goes through the outbox; latency about 1 s) and a `DEAD` state table (given-up events are only
+  logged and counted).
+- `events.broadcast` (live updates): `local`, `jdbc` (cursor polling) or `postgres` (LISTEN/NOTIFY) transport.
+
+The original analysis follows.
 
 **Today (stream C):**
 - `@TransactionalEventListener(AFTER_COMMIT)` puts events into a bounded queue per sink
