@@ -157,7 +157,7 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `HACKSPACE_AUTHZ_MODE` | `roles` | `roles` or `uma` |
 | `HACKSPACE_PUBLIC_READ` | `true` | Anonymous can view lists/task pages |
 | `HACKSPACE_REQUIRED_AUDIENCE` | `hackspace-points` | Empty disables the audience check |
-| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | e.g. `jdbc:postgresql://db/points` (migrations verified on PostgreSQL 17) |
+| `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | H2 file in `./data` | H2, PostgreSQL, MySQL or MariaDB: see [Databases](#databases) |
 | `BIND_ADDRESS` / `PORT` | `127.0.0.1` / `8080` | Put it behind a TLS reverse proxy for real use |
 | `SESSION_TIMEOUT` | `8h` | HTTP session idle timeout (sessions are stored in the database) |
 | `HACKSPACE_TOKEN_REFRESH_SKEW` | `60s` | UMA mode: refresh the login access token this long before it expires |
@@ -171,7 +171,61 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `HACKSPACE_SEASON` | `QUARTER` | Leaderboard season: `QUARTER` (2026-Q4), `MONTH` (2026-11) or `YEAR` (2026) |
 | `HACKSPACE_TIMEZONE` | `Europe/London` | Seasons roll over at local midnight here; also wall-clock times ("claimable at 14:05"), kiosk clock and date fields |
 
-The schema is managed by Flyway (`src/main/resources/db/migration`, plus vendor-specific scripts in `db/vendor/{h2,postgresql}`).
+## Databases
+
+| Database | `DATABASE_URL` example | Tested with |
+|---|---|---|
+| H2 (default, file) | `jdbc:h2:file:./data/points;AUTO_SERVER=FALSE` | H2 2.3 (bundled); fine for one instance |
+| PostgreSQL | `jdbc:postgresql://db:5432/points` | PostgreSQL 17 |
+| MySQL | `jdbc:mysql://db:3306/points` | MySQL 8.4 LTS (8.4.13) |
+| MariaDB | `jdbc:mariadb://db:3306/points` | MariaDB 11.4 LTS (11.4.14) |
+
+All four drivers are bundled. The schema is managed by Flyway and checked by Hibernate (`ddl-auto: validate`) at
+startup: create an empty database and a user that may create tables in it, and the app does the rest.
+
+```sql
+-- MySQL / MariaDB
+create database points character set utf8mb4 collate utf8mb4_bin;
+create user 'points'@'%' identified by 'change-me';
+grant all on points.* to 'points'@'%';
+```
+
+MySQL and MariaDB notes:
+
+- **Time zones.** Timestamps are `datetime(6)` columns holding UTC (Postgres and H2 use `timestamp with time zone`).
+  The app tells the driver to work in UTC (`connectionTimeZone=UTC`, plus `preserveInstants=true` for MariaDB
+  Connector/J where it defaults to false; see `db/UtcDriverTimeZone`) unless the URL sets `connectionTimeZone` itself,
+  so no URL parameters are needed and the server's and JVM's time zones don't matter. Don't set a non-UTC zone.
+- **Text** is `utf8mb4` with the binary collation `utf8mb4_bin` (set per table by the migrations, whatever the database
+  default), so emoji work and slugs and IdP subjects compare case-sensitively, as on PostgreSQL. One difference stays:
+  `utf8mb4_bin` ignores trailing spaces when comparing.
+- **MySQL 8 authentication.** The default `caching_sha2_password` needs TLS or the server's RSA key for the first
+  login of a user; if the connection fails with "Public Key Retrieval is not allowed", use TLS or add
+  `?allowPublicKeyRetrieval=true` (only on a trusted network).
+- **Use the matching driver**: `jdbc:mariadb:` for MariaDB, `jdbc:mysql:` for MySQL. (Both use the same migrations.)
+- Flyway 11.7 (from Spring Boot 3.5) logs "Flyway upgrade recommended: MySQL 8.4 is newer than this version"
+  (MariaDB: 11.4). The migrations are plain DDL and were run on both versions; the warning is harmless.
+- The default isolation level is REPEATABLE READ (Postgres and H2: READ COMMITTED). Claims take a row lock
+  (`select ... for update`), so concurrent claims are safe on all four (tested).
+
+Migration layout (`src/main/resources/db`): `migration/` holds the scripts every database runs (V10, V12);
+`vendor/{vendor}/` holds the ones with vendor-specific types (timestamps, identity columns, the Spring Session
+tables). `h2` and `postgresql` share byte-identical copies (except Spring Session's V20), as do `mysql` and `mariadb`;
+`MigrationLayoutTest` keeps the pairs in sync and version numbers unique.
+
+Testing against MySQL or MariaDB: point the whole test suite at an empty database (the MySQL/MariaDB-only checks in
+`db/ExternalDatabaseTest` switch on by themselves):
+
+```bash
+podman run -d --name hp-mysql -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=points_test \
+  -e MYSQL_USER=points -e MYSQL_PASSWORD=points docker.io/library/mysql:8.4
+SPRING_DATASOURCE_URL=jdbc:mysql://127.0.0.1:3306/points_test SPRING_DATASOURCE_USERNAME=points \
+  SPRING_DATASOURCE_PASSWORD=points mvn test -DargLine=-Duser.timezone=Asia/Kolkata
+```
+
+(`jdbc:mariadb://...` and `docker.io/library/mariadb:11.4` likewise. A non-UTC `user.timezone` proves the time zone
+handling; two tests in `ClaimMechanicsTest` use the JVM's zone where the app uses `HACKSPACE_TIMEZONE`, so they fail
+unless the JVM runs in Europe/London, on every database including H2.) Plain `mvn test` uses in-memory H2 and needs no containers.
 
 ## Running several instances
 
@@ -179,7 +233,7 @@ The backend is stateless, so any instance can serve any request:
 
 - HTTP sessions live in the database (Spring Session JDBC, tables `spring_session*`), including the OAuth2 login
   tokens (access + refresh). A token refreshed by one instance is written back to the session and used by the others.
-- Point every instance at the same Postgres database, put them behind any load balancer (no sticky sessions needed),
+- Point every instance at the same PostgreSQL, MySQL or MariaDB database, put them behind any load balancer (no sticky sessions needed),
   and give each its own `MANAGEMENT_PORT` if they share a host.
 - Time-based events are claimed in the database, so each one is emitted by exactly one instance.
 - Per-instance caches (the UMA protection-API token, resource ids) are fine to keep.
