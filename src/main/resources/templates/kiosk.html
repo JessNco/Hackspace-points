@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <!-- stream B replaces this with htmx polling; keep it as the no-JS fallback -->
+    <meta http-equiv="refresh" th:content="${refresh}" content="30">
+    <title>Kiosk · Hackspace Points</title>
+    <meta name="color-scheme" content="light dark">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/features.css}">
+    <script th:src="@{/js/theme.js}"></script>
+</head>
+<body class="kiosk">
+<div class="k-top">
+    <span class="k-brand">🛠️ Hackspace Points</span>
+    <span class="k-alert" th:if="${urgentCount > 0}"
+          th:text="${urgentCount == 1 ? '1 job needs doing' : urgentCount + ' jobs need doing'}">2 jobs need doing</span>
+    <span class="k-alert ok" th:if="${urgentCount == 0}">All caught up ✨</span>
+    <span class="spacer"></span>
+    <span class="k-time" th:text="|Updated ${updated}|">Updated 14:05</span>
+</div>
+<div class="k-wrap">
+    <section class="k-tiles">
+        <article class="k-tile" th:each="tile : ${tiles}"
+                 th:classappend="${tile.maxed} ? 'maxed' : (${tile.urgent} ? 'urgent' : '')">
+            <div class="k-main">
+                <div class="k-name" th:text="${tile.task.name}">Empty the bins</div>
+                <div class="k-status" th:text="${tile.task.status}">overdue by 2 hours</div>
+                <div class="bar" th:classappend="${tile.task.overdue} ? 'over'"><i th:style="|width:${tile.task.barPercent}%|"></i></div>
+                <div class="k-every" th:text="|${tile.task.every} · max ${tile.task.maxPoints}|">every week</div>
+            </div>
+            <div class="k-pts"><span th:text="${tile.task.points}">30</span><small>pts</small></div>
+            <figure class="k-qr" th:if="${tile.qrSvg}">
+                <div th:utext="${tile.qrSvg}"></div>
+                <figcaption>scan to claim</figcaption>
+            </figure>
+        </article>
+        <div class="k-tile" th:if="${#lists.isEmpty(tiles)}"><div class="k-name">No tasks yet</div></div>
+    </section>
+    <aside class="k-board">
+        <h2 th:text="|🏆 ${season.label}|">🏆 2026-Q4</h2>
+        <ol>
+            <li th:each="r : ${board}"><span class="k-who" th:text="${r.userName}">alice</span><b th:text="${r.total}">10</b></li>
+        </ol>
+        <p th:if="${#lists.isEmpty(board)}" class="k-empty">Nobody yet this season. Be the first!</p>
+    </aside>
+</div>
+</body>
+</html>

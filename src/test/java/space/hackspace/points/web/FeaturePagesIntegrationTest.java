@@ -168,4 +168,35 @@ class FeaturePagesIntegrationTest {
         assertThat(ev.get("DTSTAMP")).isEqualTo("20260601T120000Z");
         assertThat(ev.get("URL")).isEqualTo("https://points.example.net/t/" + t.getSlug());
     }
+
+    // ---------------------------------------------------------------- D2 kiosk
+
+    @Test
+    void kioskSortsByUrgencyAndShowsQrOnOverdueTiles() throws Exception {
+        String fresh = uniq("Kiosk fresh"), overdue = uniq("Kiosk overdue"), maxed = uniq("Kiosk maxed");
+        tasks.save(new Task(uniq("kf"), fresh, "", Duration.ofDays(10), 10, 3, NOW.minus(Duration.ofDays(1)), "seed"));
+        Task o = tasks.save(new Task(uniq("ko"), overdue, "", Duration.ofDays(1), 10, 3, NOW.minus(Duration.ofHours(30)), "seed"));
+        tasks.save(new Task(uniq("km"), maxed, "", Duration.ofDays(1), 10, 3, NOW.minus(Duration.ofDays(5)), "seed"));
+
+        String html = mvc.perform(get("/kiosk")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("http-equiv=\"refresh\" content=\"30\"")))
+                .andExpect(content().string(containsString("🏆 2026-Q2")))
+                .andExpect(content().string(containsString("Updated 13:00"))) // local (BST) time
+                .andReturn().getResponse().getContentAsString();
+        int iMaxed = html.indexOf(maxed), iOver = html.indexOf(overdue), iFresh = html.indexOf(fresh);
+        assertThat(iMaxed).isPositive().isLessThan(iOver);
+        assertThat(iOver).isLessThan(iFresh);
+
+        String maxedTile = html.substring(html.lastIndexOf("<article", iMaxed), html.indexOf("</article>", iMaxed));
+        assertThat(maxedTile).contains("k-tile maxed").contains("scan to claim");
+        String overTile = html.substring(html.lastIndexOf("<article", iOver), html.indexOf("</article>", iOver));
+        assertThat(overTile).contains("k-tile urgent").contains("scan to claim");
+        int s = overTile.indexOf("<svg xmlns"), e = overTile.indexOf("</svg>", s) + 6;
+        assertThat(QrDecode.decode(overTile.substring(s, e))).isEqualTo("http://localhost/t/" + o.getSlug());
+        String freshTile = html.substring(html.lastIndexOf("<article", iFresh), html.indexOf("</article>", iFresh));
+        assertThat(freshTile).doesNotContain("scan to claim").doesNotContain("urgent").doesNotContain("maxed");
+
+        mvc.perform(get("/kiosk").param("refresh", "1"))
+                .andExpect(content().string(containsString("http-equiv=\"refresh\" content=\"10\"")));
+    }
 }
