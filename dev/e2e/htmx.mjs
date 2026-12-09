@@ -1,6 +1,8 @@
 // htmx + PWA checks in real headless Chromium (JS on). Run after scenario.mjs on the same database
 // (it uses "Water the plants" and removes "Restock the tea"). Needs dev/e2e/tok.sh (password grant) for
-// out-of-band claims via the API.
+// out-of-band claims via the API. Dead time: every claim is followed by at least a minute in which the task
+// can't be claimed again, so the script waits for claimability before each claim of the same task, and creates
+// two tasks of its own (as bob) for the in-browser claims.
 import { launch } from './cdp.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -19,11 +21,28 @@ function check(label, ok, detail = '') {
 const js = s => JSON.stringify(s);
 async function shot(b, name) { await b.shot(`${OUT}${String(++n).padStart(2, '0')}-${name}.png`); }
 
+const token = user => execFileSync(new URL('./tok.sh', import.meta.url).pathname, [user], { encoding: 'utf8' }).trim();
 function apiClaim(user, slug) {
-  const tok = execFileSync(new URL('./tok.sh', import.meta.url).pathname, [user], { encoding: 'utf8' }).trim();
   const out = execFileSync('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '-X', 'POST',
-    `${APP}/api/v1/tasks/${slug}/claim`, '-H', `Authorization: Bearer ${tok}`], { encoding: 'utf8' });
+    `${APP}/api/v1/tasks/${slug}/claim`, '-H', `Authorization: Bearer ${token(user)}`], { encoding: 'utf8' });
   return Number(out);
+}
+/** Creates a task as bob; returns its slug. */
+async function apiCreate(body) {
+  const r = await fetch(`${APP}/api/v1/tasks`, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token('bob')}` } });
+  const j = await r.json();
+  if (!r.ok) throw new Error(`create ${body.name}: ${r.status} ${JSON.stringify(j)}`);
+  return j.slug;
+}
+/** Waits until the task's dead time is over (public read API). */
+async function waitClaimable(slug, maxMs = 150000) {
+  for (const end = Date.now() + maxMs; Date.now() < end;) {
+    const t = await (await fetch(`${APP}/api/v1/tasks/${slug}`)).json();
+    if (t.claimable) return true;
+    await sleep(Math.min(5000, Math.max(500, Date.parse(t.claimableAt) - Date.now() + 300)));
+  }
+  return false;
 }
 /** A marker on window: survives htmx swaps, gone after a real page load. */
 const mark = b => b.eval(`window.__hpMarker = Math.random(); true`);
@@ -48,6 +67,14 @@ async function logout(b) {
 
 const b = await launch({ port: Number(process.env.CDP_PORT || 9333) });
 try {
+  // two fresh tasks for the in-browser claims; they become claimable a minute after creation (the polling
+  // checks below take longer than that)
+  const stamp = Date.now().toString(36);
+  const claimTask = await apiCreate({ name: `Htmx claim ${stamp}`, amount: 1, unit: 'HOURS', basePoints: 10, cap: 3,
+    curve: 'LINEAR', deadTimeSeconds: 0 });
+  const sessionTask = await apiCreate({ name: `Htmx session ${stamp}`, amount: 1, unit: 'HOURS', basePoints: 10, cap: 3,
+    curve: 'LINEAR', deadTimeSeconds: 0 });
+
   // ---- htmx present, boosted navigation
   await b.goto(APP + '/');
   check('htmx 2.0.11 loaded (vendored, no CDN)', (await b.eval(`typeof htmx === 'object' && htmx.version`)) === '2.0.11'
@@ -88,6 +115,7 @@ try {
   await mark(b);
   await b.eval(`window.__swaps = {}; document.addEventListener('htmx:afterSwap', e => {
       const id = e.detail.target && e.detail.target.id; window.__swaps[id] = (window.__swaps[id] || 0) + 1; }); true`);
+  check('water the plants claimable before the out-of-band claim', await waitClaimable('water-the-plants'));
   check('API claim as bob (out of band)', apiClaim('bob', 'water-the-plants') === 200);
   check('index: leaderboards poll shows bob within 25s, no reload',
     await waitFor(b, `/Recently done[\\s\\S]*bob/.test(document.querySelector('#leaderboards').innerText)`, 25000) && await marked(b));
@@ -98,6 +126,9 @@ try {
   await b.goto(APP + '/t/water-the-plants');
   await mark(b);
   check('task page: last done by bob', (await b.eval(`document.querySelector('#task-points').innerText`)).includes('Last done by bob'));
+  // bob's claim started dead time: wait it out (the page keeps polling meanwhile)
+  check('water the plants claimable again after bob', await waitClaimable('water-the-plants'));
+  check('task page: no reload while waiting', await marked(b));
   check('API claim as alice (out of band)', apiClaim('alice', 'water-the-plants') === 200);
   check('task page: points block polled to "Last done by alice" within 25s, no reload',
     await waitFor(b, `document.querySelector('#task-points').innerText.includes('Last done by alice')`, 25000) && await marked(b));
@@ -105,25 +136,33 @@ try {
 
   // ---- alice: claim via htmx, boosted 403 page, expired session
   await login(b, 'alice');
-  await b.goto(APP + '/t/clean-the-laser-cutter-lens');
+  check('own claim task is claimable', await waitClaimable(claimTask));
+  await b.goto(APP + '/t/' + claimTask);
   await mark(b);
-  await b.navAction(`[...document.querySelectorAll('button')].find(x => x.textContent.includes('I did it')).click()`);
+  await b.navAction(`document.querySelector('form.claim-form button:not([disabled])').click()`);
   let t = await b.text();
-  check('claim via htmx: swapped in, flash shown, no reload', b.lastNav === 'swap' && await marked(b) && /Nice one alice!/.test(t), b.lastNav);
-  check('claim via htmx: URL still the task (PRG followed)', (await b.url()).endsWith('/t/clean-the-laser-cutter-lens'), await b.url());
+  // style-independent markers (scenario.mjs switched alice to the stats style)
+  check('claim via htmx: celebration swapped in, no reload', b.lastNav === 'swap' && await marked(b)
+    && t.includes('Back to the task') && t.includes('Next claimable'), b.lastNav);
+  check('claim via htmx: URL is the celebration page (PRG followed)',
+    new RegExp(`/t/${claimTask}/done/\\d+$`).test(await b.url()), await b.url());
   await shot(b, 'claim-via-htmx');
+  await b.goto(APP + '/t/' + claimTask);
+  check('straight after the claim: button disabled with a countdown',
+    (await b.eval(`!!document.querySelector('button[disabled]')`)) && (await b.text()).includes('Available in'));
   await b.navAction(`htmx.ajax('GET', '/new', {target: 'body', source: document.body}); true`);
   check('boosted request to a forbidden page shows the 403 page', (await b.text()).includes('Not allowed'));
-  await b.goto(APP + '/t/clean-the-laser-cutter-lens');
+  check('session task is claimable', await waitClaimable(sessionTask));
+  await b.goto(APP + '/t/' + sessionTask);
   // the session disappears (expiry / server restart); the user then presses a button
   await b.send('Network.enable');
   await b.send('Network.deleteCookies', { name: 'SESSION', url: APP + '/' });
   await mark(b);
-  await b.navAction(`[...document.querySelectorAll('button')].find(x => x.textContent.includes('I did it')).click()`);
+  await b.navAction(`document.querySelector('form.claim-form button:not([disabled])').click()`);
   t = await b.text();
   check('expired session + htmx POST: full-page reload (HX-Redirect), not a swapped login page', b.lastNav === 'load' && !(await marked(b)), b.lastNav);
   check('expired session: lands on the task page (logged out), never on a fragment',
-    (await b.url()).endsWith('/t/clean-the-laser-cutter-lens') && t.includes('Log in to claim'), await b.url());
+    (await b.url()).endsWith('/t/' + sessionTask) && t.includes('Log in to claim'), await b.url());
   const hxAnon = await b.eval(`fetch('/fragments/task/water-the-plants/points', {headers: {'HX-Request': 'true'}}).then(r => r.status)`);
   check('public-read: fragment polls still work anonymously', hxAnon === 200, `status ${hxAnon}`);
   await b.send('Network.clearBrowserCookies'); // also drop alice's Keycloak SSO session
