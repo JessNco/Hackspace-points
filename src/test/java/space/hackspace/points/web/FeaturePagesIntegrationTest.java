@@ -119,6 +119,8 @@ class FeaturePagesIntegrationTest {
         Task t = task("Empty the bins");
         String svg = mvc.perform(get("/t/" + t.getSlug() + "/qr.svg")).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", containsString("image/svg+xml")))
+                // browser-only: a shared cache must not keep a QR code built from a (forgeable) forwarded host
+                .andExpect(header().string("Cache-Control", "max-age=3600, private"))
                 .andReturn().getResponse().getContentAsString();
         assertThat(QrDecode.decode(svg)).isEqualTo("http://localhost/t/" + t.getSlug());
 
@@ -156,6 +158,7 @@ class FeaturePagesIntegrationTest {
                         .header("X-Forwarded-Host", "points.example.net"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", containsString("text/calendar")))
+                .andExpect(header().string("Cache-Control", "max-age=300, private"))
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         ICalParser.Component cal = ICalParser.parse(ics);
         ICalParser.Component ev = cal.children().stream()

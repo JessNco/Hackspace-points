@@ -37,6 +37,8 @@ and optionally Keycloak UMA if you're feeling silly.
   scan and claim, maxed-out tiles pulse (not with reduced motion). Refreshes every 30 s (`?refresh=10..600`).
 - **QR codes:** `/t/<slug>/qr.svg` per task, and `/qr` builds a printable A4 sheet (pick tasks, QR size, cards per
   page; dashed cut lines). Codes are black on white with a quiet zone, so they scan from any theme and on paper.
+  QR codes and the calendar feed are only cacheable by the browser (`Cache-Control: private`), and not at all
+  (`no-store`) when public-read is off.
 - **Calendar:** `/calendar.ics` is an iCal feed with one event per task at its next due time. Subscribe to it from
   your calendar app.
 
@@ -164,7 +166,7 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `HACKSPACE_EVENTS_LOG` | `false` | Log every event as JSON |
 | `HACKSPACE_MQTT_ENABLED` | `false` | MQTT sink. Also `HACKSPACE_MQTT_URI` (`tcp://localhost:1883`), `_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_TOPIC_PREFIX` (`hackspace/points`), `_QOS` (`1`), `_RETAIN_STATE` (`false`) |
 | `HACKSPACE_EVENTS_WEBHOOKS_<n>_URL` / `_FORMAT` / `_EVENTS` | – / `generic` | Webhooks; format `generic`, `discord` or `slack`; events = comma-separated types (empty = all) |
-| `HACKSPACE_PUBLIC_BASE_URL` | – | Absolute base for QR codes and calendar links, e.g. `https://points.example.org`. Empty = from the request (X-Forwarded-* honoured) |
+| `HACKSPACE_PUBLIC_BASE_URL` | – | Absolute base for QR codes and calendar links, e.g. `https://points.example.org`. Empty = from the request (X-Forwarded-* honoured). **Set it in production**: then a forged `X-Forwarded-Host` can't change QR/calendar links, and calendar UIDs don't depend on the hostname used |
 | `HACKSPACE_SEASON` | `QUARTER` | Leaderboard season: `QUARTER` (2026-Q4), `MONTH` (2026-11) or `YEAR` (2026) |
 | `HACKSPACE_TIMEZONE` | `Europe/London` | Seasons roll over at local midnight here; also wall-clock times ("claimable at 14:05"), kiosk clock and date fields |
 

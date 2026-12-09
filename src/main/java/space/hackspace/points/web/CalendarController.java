@@ -6,7 +6,6 @@ import java.util.List;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import space.hackspace.points.ical.TaskCalendar;
+import space.hackspace.points.security.HackspaceSecurityProperties;
 import space.hackspace.points.service.TaskService;
 
 /** Subscribable iCal feed: when each task is next due. */
@@ -24,10 +24,12 @@ public class CalendarController {
 
     private final TaskService service;
     private final PublicUrls urls;
+    private final HackspaceSecurityProperties security;
 
-    public CalendarController(TaskService service, PublicUrls urls) {
+    public CalendarController(TaskService service, PublicUrls urls, HackspaceSecurityProperties security) {
         this.service = service;
         this.urls = urls;
+        this.security = security;
     }
 
     @GetMapping("/calendar.ics")
@@ -44,7 +46,7 @@ public class CalendarController {
         return ResponseEntity.ok()
                 .contentType(TEXT_CALENDAR)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"hackspace-points.ics\"")
-                .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)))
+                .cacheControl(PublicUrls.cacheControl(security, Duration.ofMinutes(5)))
                 .body(body);
     }
 }
