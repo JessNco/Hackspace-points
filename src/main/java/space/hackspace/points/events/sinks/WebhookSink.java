@@ -62,8 +62,11 @@ public class WebhookSink implements EventSink {
             try {
                 try {
                     post(h, event);
+                } catch (HttpStatusException | java.net.http.HttpTimeoutException e) {
+                    throw e; // the server answered (or is slow): don't retry
                 } catch (IOException e) {
-                    // one retry: typically a pooled keep-alive connection the server had already closed
+                    // one retry for connection-level failures, typically a pooled keep-alive connection the
+                    // server had already closed
                     post(h, event);
                 }
             } catch (IOException | RuntimeException e) {
@@ -83,7 +86,7 @@ public class WebhookSink implements EventSink {
                 .POST(HttpRequest.BodyPublishers.ofString(body(h.format(), event))).build();
         HttpResponse<Void> res = http.send(req, HttpResponse.BodyHandlers.discarding());
         if (res.statusCode() / 100 != 2) {
-            throw new IOException("HTTP " + res.statusCode());
+            throw new HttpStatusException(res.statusCode());
         }
     }
 
@@ -94,6 +97,12 @@ public class WebhookSink implements EventSink {
                     "allowed_mentions", Map.of("parse", List.of())));
             case SLACK -> json.writeValueAsString(Map.of("text", EventText.describe(event, true)));
         };
+    }
+
+    static final class HttpStatusException extends IOException {
+        HttpStatusException(int status) {
+            super("HTTP " + status);
+        }
     }
 
     /** Discord/Slack webhook URLs contain secrets in the path: log only scheme and host. */

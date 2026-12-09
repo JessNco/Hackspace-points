@@ -197,6 +197,12 @@ Open questions / follow-ups:
   `TaskEvents.claimed(task, total, participants)`. Stream B/D: when `hackspace.public-base-url` exists, events and
   Discord/Slack messages include task URLs.
 - Integration: the second instance on the same host needs its own `MANAGEMENT_PORT` (or `-1`).
+- Integration: the session cookie is now **`SESSION`** (Spring Session), not `JSESSIONID`. Curl login scripts that grep
+  for `JSESSIONID` need updating.
+- Integration: `HackspaceSecurityProperties.Uma` gained a third component (`tokenRefreshSkew`), which affects anyone
+  constructing it in tests. `TaskService` has a field-injected `TaskEvents`, which is null if a test news up `TaskService`
+  by hand.
+- Untested: `MANAGEMENT_PORT` equal to `PORT` (actuator on the main port; health public, the rest bearer-only).
 
 **C1. Events + notifications SPI.**
 - One SPI: `space.hackspace.points.spi.EventSink`, discovered via `java.util.ServiceLoader` (drop-in jars) **and**

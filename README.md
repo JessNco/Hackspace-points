@@ -140,7 +140,7 @@ Events, all with a JSON payload:
 **Delivery.** Events are handed to the sinks *after the database transaction commits*, so nothing is sent for a
 change that rolled back. Each sink has its own background thread and bounded queue: a slow, failing or unreachable
 sink never slows down or breaks a request, and never affects the other sinks. Delivery is **at most once**: an event
-is not retried if a sink fails (webhooks get one immediate retry for I/O errors), and events still queued when the
+is not retried if a sink fails (webhooks get one immediate retry on connection-level failures, not on HTTP error statuses or timeouts), and events still queued when the
 process stops are lost. The time-based events come from a scheduler that runs on every instance. Each transition is
 claimed with a compare-and-set `UPDATE` on `task_alert`, so exactly one instance emits it. Tasks are tracked from the
 first scan that sees them, so levels a task had already reached are not announced (no alert flood on first deploy).
@@ -186,7 +186,8 @@ public class MatrixSink implements EventSink {
 ```
 
 Add `META-INF/services/space.hackspace.points.spi.EventSink` containing `org.example.MatrixSink`, compile against the
-app's classes (e.g. `javac -cp target/classes`, or depend on the app jar with `provided` scope), package it as a jar,
+app's classes (`javac -cp target/classes` or `-cp target/hackspace-points-0.2.0.jar.original`; the repackaged Boot
+jar itself doesn't work as a compile classpath), package it as a jar,
 put it in `HACKSPACE_PLUGIN_DIR` and restart. The log shows `Event sink 'matrix' started`. Plugins need a public no-arg
 constructor and run on their own thread. Inside the app (or a fork), any Spring bean implementing `EventSink` is picked up too.
 
