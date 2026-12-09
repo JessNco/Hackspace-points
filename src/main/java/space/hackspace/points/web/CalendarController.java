@@ -2,6 +2,7 @@ package space.hackspace.points.web;
 
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import space.hackspace.points.domain.Task;
 import space.hackspace.points.ical.TaskCalendar;
 import space.hackspace.points.security.HackspaceSecurityProperties;
 import space.hackspace.points.service.TaskService;
@@ -36,17 +38,23 @@ public class CalendarController {
     ResponseEntity<String> calendar(HttpServletRequest request) {
         String base = urls.base(request);
         String host = URI.create(base).getHost();
+        Instant now = service.now();
         List<TaskCalendar.Entry> entries = service.listByPoints().stream()
-                .map(t -> new TaskCalendar.Entry(t.getSlug(), t.getName(), t.getDescription(), t.getInterval(),
+                .map(t -> new TaskCalendar.Entry(t.getSlug(), t.getName(), t.getDescription(),
                         TaskView.every(t.getInterval()), t.getBasePoints(), t.maxPoints(), t.getLastDoneAt(),
-                        base + "/t/" + t.getSlug()))
+                        t.dueAt(), claimableFrom(t, now), base + "/t/" + t.getSlug()))
                 .toList();
         String body = TaskCalendar.render("Hackspace chores", host == null ? "hackspace-points" : host, entries,
-                service.now());
+                now);
         return ResponseEntity.ok()
                 .contentType(TEXT_CALENDAR)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"hackspace-points.ics\"")
                 .cacheControl(PublicUrls.cacheControl(security, Duration.ofMinutes(5)))
                 .body(body);
+    }
+
+    /** Only tasks with a configured dead time (not just the 1-minute floor) that is still running. */
+    static Instant claimableFrom(Task t, Instant now) {
+        return t.getDeadTime().isPositive() && t.claimableAt().isAfter(now) ? t.claimableAt() : null;
     }
 }

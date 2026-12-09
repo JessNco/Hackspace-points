@@ -39,7 +39,8 @@ and optionally Keycloak UMA if you're feeling silly.
   page; dashed cut lines). Codes are black on white with a quiet zone, so they scan from any theme and on paper.
   QR codes and the calendar feed are only cacheable by the browser (`Cache-Control: private`), and not at all
   (`no-store`) when public-read is off.
-- **Calendar:** `/calendar.ics` is an iCal feed with one event per task at its next due time. Subscribe to it from
+- **Calendar:** `/calendar.ics` is an iCal feed with one event per task at its next due time (a `due` date field
+  counts), plus a "claimable again" event while a task's configured dead time is running. Subscribe to it from
   your calendar app.
 
 ## Auth model

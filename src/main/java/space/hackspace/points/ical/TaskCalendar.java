@@ -4,15 +4,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
-/** Builds the task calendar: one VEVENT per task at its next due time (last done + interval). */
+/**
+ * Builds the task calendar: one VEVENT per task at its next due time ({@code Task.dueAt()}, so due-date overrides
+ * count), plus a "claimable again" VEVENT while a task's configured dead time is running.
+ */
 public final class TaskCalendar {
 
-    /** What the calendar needs to know about a task. */
-    public record Entry(String slug, String name, String description, Duration interval, String every,
-                        int basePoints, int maxPoints, Instant lastDoneAt, String url) {
-        public Instant due() {
-            return lastDoneAt.plus(interval);
-        }
+    /**
+     * What the calendar needs to know about a task.
+     *
+     * @param due           when the task is due ({@code Task.dueAt()})
+     * @param claimableFrom end of the configured dead time if that is still in the future, else null (no event)
+     */
+    public record Entry(String slug, String name, String description, String every, int basePoints,
+                        int maxPoints, Instant lastDoneAt, Instant due, Instant claimableFrom, String url) {
     }
 
     static final Duration EVENT_LENGTH = Duration.ofMinutes(30);
@@ -36,6 +41,21 @@ public final class TaskCalendar {
                 .raw("X-PUBLISHED-TTL", "PT1H");
         for (Entry e : entries) {
             Instant due = e.due();
+            if (e.claimableFrom() != null) {
+                w.begin("VEVENT")
+                        .raw("UID", "claimable-" + e.slug() + "@" + uidDomain)
+                        .time("DTSTAMP", now)
+                        .time("DTSTART", e.claimableFrom())
+                        .time("DTEND", e.claimableFrom().plus(EVENT_LENGTH))
+                        .time("LAST-MODIFIED", e.lastDoneAt())
+                        .text("SUMMARY", "Claimable again: " + e.name())
+                        .text("DESCRIPTION", "The dead time after the last claim is over: " + e.name()
+                                + " can be claimed again (points keep growing until it's due).\nClaim it: " + e.url())
+                        .raw("URL", e.url())
+                        .raw("TRANSP", "TRANSPARENT")
+                        .raw("STATUS", "CONFIRMED")
+                        .end("VEVENT");
+            }
             StringBuilder desc = new StringBuilder();
             if (e.description() != null && !e.description().isBlank()) {
                 desc.append(e.description().strip()).append("\n\n");

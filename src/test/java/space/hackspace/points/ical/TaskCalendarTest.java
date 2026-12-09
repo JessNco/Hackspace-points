@@ -13,9 +13,11 @@ class TaskCalendarTest {
 
     static final Instant NOW = Instant.parse("2026-12-09T10:15:30.123Z");
 
+    static final Instant LAST_DONE = Instant.parse("2026-12-05T18:00:00Z");
+
     static TaskCalendar.Entry entry(String slug, String name, String desc) {
-        return new TaskCalendar.Entry(slug, name, desc, Duration.ofDays(7), "every 1 week", 40, 120,
-                Instant.parse("2026-12-05T18:00:00Z"), "https://points.example.org/t/" + slug);
+        return new TaskCalendar.Entry(slug, name, desc, "every 1 week", 40, 120, LAST_DONE,
+                LAST_DONE.plus(Duration.ofDays(7)), null, "https://points.example.org/t/" + slug);
     }
 
     @Test
@@ -92,11 +94,55 @@ class TaskCalendarTest {
     @Test
     void uidsAreStableAcrossRendersAndClaims() {
         String a = TaskCalendar.render("c", "h", List.of(entry("bins", "Bins", "")), NOW);
-        TaskCalendar.Entry claimed = new TaskCalendar.Entry("bins", "Bins", "", Duration.ofDays(7), "every 1 week",
-                40, 120, NOW, "https://points.example.org/t/bins");
+        TaskCalendar.Entry claimed = new TaskCalendar.Entry("bins", "Bins", "", "every 1 week", 40, 120, NOW,
+                NOW.plus(Duration.ofDays(7)), NOW.plus(Duration.ofHours(20)), "https://points.example.org/t/bins");
         String b = TaskCalendar.render("c", "h", List.of(claimed), NOW.plusSeconds(60));
         String uidA = ICalParser.parse(a).children().get(0).get("UID");
-        String uidB = ICalParser.parse(b).children().get(0).get("UID");
+        // after the claim there is also a "claimable again" event (dead time running): first, then the due event
+        var afterClaim = ICalParser.parse(b).children();
+        assertThat(afterClaim).hasSize(2);
+        String uidB = afterClaim.get(1).get("UID");
         assertThat(uidA).isEqualTo(uidB).isEqualTo("due-bins@h");
+        String claimableUid = afterClaim.get(0).get("UID");
+        assertThat(claimableUid).isEqualTo("claimable-bins@h");
+        String c = TaskCalendar.render("c", "h", List.of(claimed), NOW.plusSeconds(120));
+        assertThat(ICalParser.parse(c).children().get(0).get("UID")).isEqualTo(claimableUid);
+    }
+
+    @Test
+    void dueDateOverrideAndClaimableFromEvent() {
+        // a use-by date moved the due time to 3 days after the claim; dead time ends 20 hours after it
+        String nasty = "Milk, semi; skimmed \\ 🥛";
+        TaskCalendar.Entry milk = new TaskCalendar.Entry("milk", nasty, "", "every 1 week", 8, 16, LAST_DONE,
+                Instant.parse("2026-12-08T00:00:00Z"), LAST_DONE.plus(Duration.ofHours(20)),
+                "https://points.example.org/t/milk");
+        String ics = TaskCalendar.render("c", "points.example.org", List.of(milk, entry("bins", "Bins", "")), NOW);
+        assertThat(ics.replace("\r\n", "")).doesNotContain("\r").doesNotContain("\n");
+        ICalParser.Component cal = ICalParser.parse(ics);
+        assertThat(cal.children()).hasSize(3); // claimable + due for milk, due only for bins
+        assertThat(cal.children()).allSatisfy(ev -> {
+            assertThat(ev.name()).isEqualTo("VEVENT");
+            assertThat(ev.get("DTSTAMP")).isEqualTo("20261209T101530Z");
+            assertThat(ev.get("DTSTART")).matches("\\d{8}T\\d{6}Z");
+            assertThat(ev.get("DTEND")).matches("\\d{8}T\\d{6}Z");
+        });
+
+        ICalParser.Component claimable = cal.children().get(0);
+        assertThat(claimable.get("UID")).isEqualTo("claimable-milk@points.example.org");
+        assertThat(claimable.get("DTSTART")).isEqualTo("20261206T140000Z");
+        assertThat(claimable.get("DTEND")).isEqualTo("20261206T143000Z");
+        assertThat(ICalParser.unescape(claimable.get("SUMMARY"))).isEqualTo("Claimable again: " + nasty);
+        assertThat(claimable.get("SUMMARY")).contains("Milk\\, semi\\; skimmed \\\\");
+        assertThat(ICalParser.unescape(claimable.get("DESCRIPTION")))
+                .endsWith("Claim it: https://points.example.org/t/milk");
+        assertThat(claimable.get("URL")).isEqualTo("https://points.example.org/t/milk");
+
+        ICalParser.Component due = cal.children().get(1);
+        assertThat(due.get("UID")).isEqualTo("due-milk@points.example.org");
+        assertThat(due.get("DTSTART")).isEqualTo("20261208T000000Z"); // the override, not last done + 7 days
+
+        ICalParser.Component bins = cal.children().get(2);
+        assertThat(bins.get("UID")).isEqualTo("due-bins@points.example.org");
+        assertThat(cal.children().stream().map(ev -> ev.get("UID")).distinct()).hasSize(3);
     }
 }

@@ -172,6 +172,26 @@ class FeaturePagesIntegrationTest {
         assertThat(ev.get("URL")).isEqualTo("https://points.example.net/t/" + t.getSlug());
     }
 
+    @Test
+    void calendarUsesDueOverridesAndShowsRunningDeadTime() throws Exception {
+        String slug = uniq("cal-milk");
+        Task milk = new Task(slug, "Cal milk", "", Duration.ofDays(1), 10, 3, NOW, "seed");
+        milk.configureRamp(space.hackspace.points.domain.Curve.LOGISTIC, Duration.ofHours(2), 6, 1);
+        milk.markDone(NOW, NOW.plus(Duration.ofDays(3))); // a use-by date three days out
+        tasks.save(milk);
+        Task plain = task("Cal plain"); // no configured dead time: never a claimable event
+        String ics = mvc.perform(get("/calendar.ics")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        var events = ICalParser.parse(ics).children();
+        ICalParser.Component due = events.stream().filter(c -> ("due-" + slug + "@localhost").equals(c.get("UID")))
+                .findFirst().orElseThrow();
+        assertThat(due.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(NOW.plus(Duration.ofDays(3))));
+        ICalParser.Component claimable = events.stream()
+                .filter(c -> ("claimable-" + slug + "@localhost").equals(c.get("UID"))).findFirst().orElseThrow();
+        assertThat(claimable.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(NOW.plus(Duration.ofHours(2))));
+        assertThat(events).noneMatch(c -> ("claimable-" + plain.getSlug() + "@localhost").equals(c.get("UID")));
+    }
+
     // ---------------------------------------------------------------- D2 kiosk
 
     @Test
