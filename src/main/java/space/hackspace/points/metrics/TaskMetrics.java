@@ -93,7 +93,11 @@ public class TaskMetrics {
         try {
             Instant now = clock.instant();
             Map<String, long[]> claims = new HashMap<>();
-            jdbc.query("select t.slug, count(c.id), coalesce(sum(c.points), 0) from task t "
+            // a joint claim is one row per participant sharing claim_group_id: count it once (rows from before
+            // joint claims have no group and count one each); points still sum over every row
+            jdbc.query("select t.slug, count(distinct c.claim_group_id) "
+                            + "+ count(case when c.claim_group_id is null then c.id end), "
+                            + "coalesce(sum(c.points), 0) from task t "
                             + "left join completion c on c.task_id = t.id where t.archived = false group by t.slug",
                     rs -> {
                         claims.put(rs.getString(1), new long[] {rs.getLong(2), rs.getLong(3)});
