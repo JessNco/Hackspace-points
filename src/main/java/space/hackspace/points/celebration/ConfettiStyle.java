@@ -12,7 +12,7 @@ class ConfettiStyle implements CelebrationStyle {
     public String label() { return "Confetti 🎉"; }
 
     @Override
-    public String description() { return "Big number, falling confetti (CSS only; still if you prefer reduced motion)."; }
+    public String description() { return "Big number and falling confetti (CSS only; no confetti if you prefer reduced motion)."; }
 
     @Override
     public int order() { return 0; }

@@ -9,7 +9,7 @@
 </p>
 
 <p th:fragment="joint" th:if="${c.joint}" class="celebrate-joint">
-    Shared with <th:block th:each="p, i : ${c.others}"><b th:text="${p.name}">bob</b><span th:text="|(+${p.points})|"> (+5)</span><th:block th:unless="${i.last}">, </th:block></th:block>.
+    Shared with <th:block th:each="p, i : ${c.others}"><b th:text="${p.name}">bob</b><span th:text="| (+${p.points})|"> (+5)</span><th:block th:unless="${i.last}">, </th:block></th:block>.
     The pot of <b th:text="${c.potTotal}">10</b> was split.
 </p>
 
