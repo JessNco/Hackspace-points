@@ -40,6 +40,7 @@ public class CalendarController {
         String host = URI.create(base).getHost();
         Instant now = service.now();
         List<TaskCalendar.Entry> entries = service.listByPoints().stream()
+                .filter(t -> !t.isOneOff()) // no schedule, so nothing to put in a calendar
                 .map(t -> new TaskCalendar.Entry(t.getSlug(), t.getName(), t.getDescription(),
                         TaskView.every(t.getInterval()), t.getBasePoints(), t.maxPoints(), t.getLastDoneAt(),
                         t.dueAt(), claimableFrom(t, now), base + "/t/" + t.getSlug()))

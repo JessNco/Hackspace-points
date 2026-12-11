@@ -84,13 +84,44 @@ public class TaskService {
         return clock.instant();
     }
 
+    /** Every task people can do: excludes one-offs that have been claimed (spent) until they're renewed. */
     @Transactional(readOnly = true)
     public List<Task> listByPoints() {
         Instant now = now();
         return tasks.findByArchivedFalse().stream()
+                .filter(t -> !t.isSpent())
                 .sorted(Comparator.comparingInt((Task t) -> -t.currentPoints(now))
                         .thenComparing(t -> t.getName().toLowerCase(Locale.ROOT)))
                 .toList();
+    }
+
+    /** One-offs that have been claimed and are waiting for a task manager to renew them, most recently done first. */
+    @Transactional(readOnly = true)
+    public List<Task> spentOneOffs() {
+        return tasks.findByArchivedFalse().stream()
+                .filter(Task::isSpent)
+                .sorted(Comparator.comparing(Task::getLastDoneAt).reversed())
+                .toList();
+    }
+
+    /**
+     * Make a claimed one-off available again, for its fixed points (edit it first to change them). Task managers
+     * only. 409 if it's already available.
+     */
+    @Transactional
+    public Task renew(Authentication auth, String slug) {
+        Task t = get(slug);
+        authz.require(auth, t, Perm.MANAGE);
+        em.refresh(t, LockModeType.PESSIMISTIC_WRITE);
+        if (!t.isOneOff()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only one-off tasks can be renewed");
+        }
+        if (!t.isSpent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This one-off is already up for grabs");
+        }
+        t.renew();
+        events.publish(space.hackspace.points.spi.PointsEvent.TASK_RENEWED, t, List.of(), null);
+        return t;
     }
 
     @Transactional(readOnly = true)
@@ -144,6 +175,9 @@ public class TaskService {
         if (form.holdTime() != null) {
             t.setHoldTime(form.holdTime());
         }
+        if (form.getOneOff() != null) {
+            t.setOneOff(form.getOneOff());
+        }
         // new tasks: logistic with some dead time unless the form says otherwise
         t.configureRamp(
                 form.getCurve() == null ? Curve.LOGISTIC : form.getCurve(),
@@ -185,6 +219,10 @@ public class TaskService {
                 t.release();
             }
         }
+        // left out = unchanged; switching between one-off and recurring leaves the task available
+        if (form.getOneOff() != null) {
+            t.setOneOff(form.getOneOff());
+        }
         events.updated(t);
         return t;
     }
@@ -206,6 +244,7 @@ public class TaskService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This task is claimed in one step: just claim it");
         }
         Instant now = now();
+        requireNotSpent(t);
         if (t.isHeld(now)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, heldMessage(t));
         }
@@ -247,6 +286,13 @@ public class TaskService {
         t.release();
         events.publish(space.hackspace.points.spi.PointsEvent.TASK_RELEASED, t, List.of(holder), null);
         return t;
+    }
+
+    private static void requireNotSpent(Task t) {
+        if (t.isSpent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This one-off has already been done; a task manager can renew it");
+        }
     }
 
     private static String heldMessage(Task t) {
@@ -291,6 +337,7 @@ public class TaskService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such task");
         }
         Instant now = now();
+        requireNotSpent(t);
         int pot;
         if (t.isLongRunning()) {
             // marking a picked-up task done: only its holder, for the points locked in at pick-up

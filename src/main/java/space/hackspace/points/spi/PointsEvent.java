@@ -36,8 +36,11 @@ public record PointsEvent(String id, String type, Instant occurredAt, TaskSnapsh
     /** A picked-up task was given back unfinished ({@code participants}: who had it, with 0 points). */
     public static final String TASK_RELEASED = "task.released";
 
+    /** A one-off that had been claimed was made available again by a task manager. */
+    public static final String TASK_RENEWED = "task.renewed";
+
     public static final List<String> TYPES = List.of(TASK_CREATED, TASK_UPDATED, TASK_ARCHIVED, TASK_CLAIMED,
-            TASK_CLAIMABLE, TASK_DUE, TASK_MAXED, TASK_STARTED, TASK_RELEASED);
+            TASK_CLAIMABLE, TASK_DUE, TASK_MAXED, TASK_STARTED, TASK_RELEASED, TASK_RENEWED);
 
     /** {@code task.claimed} → {@code claimed}. */
     public String shortType() {

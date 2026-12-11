@@ -69,6 +69,9 @@ public class TaskAlertScanner {
     }
 
     static int level(Task t, Instant now) {
+        if (t.isOneOff()) {
+            return NONE; // fixed points, no schedule: never "claimable again", due or maxed
+        }
         if (t.getCap() > 0 && t.dueRatio(now) >= t.getCap()) {
             return MAXED;
         }

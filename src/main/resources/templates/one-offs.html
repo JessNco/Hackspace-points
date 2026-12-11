@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Done one-offs', false)}"></head>
+<body hx-boost="true">
+<header th:replace="~{fragments :: header}"></header>
+<main>
+    <div th:replace="~{fragments :: flash}"></div>
+    <div class="card">
+        <h2>Done one-offs</h2>
+        <p class="mut">One-off tasks drop off the list once someone claims them. Renew one to put it back up for grabs
+            for its fixed points (edit it first if the points or wording should change).</p>
+        <table>
+            <tr th:each="d : ${done}">
+                <td><a th:href="@{/t/{s}(s=${d.task.slug})}" th:text="${d.task.name}">Fix the door hinge</a>
+                    <div class="mut" th:text="|done by ${d.doneBy} ${d.doneAgo} · ${d.task.basePoints} points|">done by alice 2 days ago</div></td>
+                <td class="r">
+                    <form method="post" th:action="@{/t/{s}/renew(s=${d.task.slug})}" class="inline">
+                        <input type="hidden" name="back" value="one-offs">
+                        <button>Renew</button>
+                    </form></td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(done)}"><td class="mut">No one-offs are waiting to be renewed.</td></tr>
+        </table>
+    </div>
+</main>
+</body>
+</html>

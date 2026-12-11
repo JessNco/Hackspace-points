@@ -10,9 +10,9 @@
         <p th:if="${!#strings.isEmpty(task.description)}" th:text="${task.description}">desc</p>
         <div id="task-points" th:fragment="points"
              th:hx-get="@{/fragments/task/{s}/points(s=${task.slug})}"
-             hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.started delay:200ms, sse:task.released delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
+             hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.started delay:200ms, sse:task.released delay:200ms, sse:task.renewed delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
         <div class="pts big" th:text="${task.points}">0</div>
-        <div class="mut" th:text="${task.held} ? |points locked in for ${task.heldByName}| : 'points up for grabs right now'">points up for grabs right now</div>
+        <div class="mut" th:text="${task.held} ? |points locked in for ${task.heldByName}| : (${task.spent} ? 'points once renewed' : (${task.oneOff} ? 'fixed points, up for grabs' : 'points up for grabs right now'))">points up for grabs right now</div>
         <div class="barwrap"><div class="bar" th:classappend="${task.overdue} ? 'over'"><i th:style="|width:${task.barPercent}%|"></i></div></div>
         <div class="mut" th:text="|${task.every} · ${task.status} · max ${task.maxPoints} pts|">every week</div>
         <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${rows[0].userName}">alice</b>
@@ -72,7 +72,14 @@
                   th:attr="hx-confirm=${heldByMe} ? 'Give this task back? You will not get its points.' : 'Release this task? Whoever has it will not get its points.'">
                 <button class="bad" th:text="${heldByMe} ? 'Give it back unfinished' : 'Release it'">Release</button>
             </form>
-            <th:block th:if="${canClaim and !task.claimable and !task.held}">
+            <!-- one-off that has been claimed: off the list until a task manager renews it -->
+            <th:block th:if="${task.spent}">
+                <p class="held-note">✅ Done. This is a one-off, so it's off the task list until a task manager renews it.</p>
+                <form th:if="${canManage}" method="post" th:action="@{/t/{s}/renew(s=${task.slug})}" class="pad">
+                    <button th:text="|Renew (+${task.basePoints} for the next person)|">Renew</button>
+                </form>
+            </th:block>
+            <th:block th:if="${canClaim and !task.claimable and !task.held and !task.spent}">
                 <button type="button" disabled class="claim-wait" th:text="${task.longRunning} ? 'Pick it up' : 'I did it!'">I did it!</button>
                 <p class="mut claim-countdown">Not claimable yet. Available in
                     <time th:datetime="${task.claimableAt}" th:text="${task.claimableIn}">5 minutes</time>
@@ -82,7 +89,7 @@
             <p th:if="${user != null and !canClaim}" class="mut">You don't have permission to claim this task.</p>
         </div>
 
-        <details class="curve-details" open>
+        <details class="curve-details" open th:unless="${task.oneOff}">
             <summary th:text="|${task.curve} · dead time ${task.deadTime}|">Logistic · dead time 1 day</summary>
             <figure th:replace="~{curve :: svg(${curve})}"></figure>
         </details>

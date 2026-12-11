@@ -83,6 +83,12 @@ public class TaskForm {
      * {@link #holdAmount}. Null = default (normal task) on create, unchanged on update.
      */
     private Boolean longRunning;
+    /**
+     * One-off: worth a fixed {@link #basePoints} (no ramping; interval, cap and curve are ignored) and gone once
+     * claimed until a task manager renews it. Null = recurring on create, unchanged on update.
+     */
+    private Boolean oneOff;
+
     /** How long a pick-up lasts, in seconds (API); 0 = a normal task. Takes precedence over the form fields. */
     @Min(0) @Max(31_536_000)
     private Long holdSeconds;
@@ -207,6 +213,7 @@ public class TaskForm {
         f.steepness = t.getSteepness();
         f.startMultiplier = t.getStartMultiplier();
         f.fieldsSpec = ExtraField.toSpec(t.getExtraFields());
+        f.oneOff = t.isOneOff();
         f.longRunning = t.isLongRunning();
         long hold = t.getHoldTime().toSeconds();
         f.holdUnit = DeadUnit.DAYS;
@@ -251,6 +258,8 @@ public class TaskForm {
     public void setStartMultiplier(Double startMultiplier) { this.startMultiplier = startMultiplier; }
     public Boolean getStartDue() { return startDue; }
     public void setStartDue(Boolean startDue) { this.startDue = startDue; }
+    public Boolean getOneOff() { return oneOff; }
+    public void setOneOff(Boolean oneOff) { this.oneOff = oneOff; }
     public Boolean getLongRunning() { return longRunning; }
     public void setLongRunning(Boolean longRunning) { this.longRunning = longRunning; }
     public Long getHoldSeconds() { return holdSeconds; }

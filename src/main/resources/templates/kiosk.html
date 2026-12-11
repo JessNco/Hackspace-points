@@ -19,7 +19,7 @@
 <body class="kiosk">
 <div hx-ext="sse" th:attr="sse-connect=${liveUpdates} ? @{/events} : null">
 <div id="kiosk-live" th:hx-get="@{/kiosk}" hx-select="#kiosk-live" hx-swap="outerHTML"
-     hx-trigger="sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.started delay:200ms, sse:task.released delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms">
+     hx-trigger="sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.started delay:200ms, sse:task.released delay:200ms, sse:task.renewed delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms">
 <div class="k-top">
     <span class="k-brand">🛠️ Hackspace Points</span>
     <span class="k-alert" th:if="${urgentCount > 0}"

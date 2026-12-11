@@ -59,7 +59,11 @@ public class ApiController {
                           boolean longRunning,
                           @Schema(description = "How long a pick-up lasts before it's released automatically; 0 = "
                                   + "a normal task") long holdSeconds,
-                          @Schema(description = "Who has it picked up (null if nobody)") HeldDto heldBy) {
+                          @Schema(description = "Who has it picked up (null if nobody)") HeldDto heldBy,
+                          @Schema(description = "One-off: worth basePoints exactly (no ramp), gone once claimed until "
+                                  + "renewed") boolean oneOff,
+                          @Schema(description = "A one-off that has been claimed; renew it with POST .../renew")
+                          boolean spent) {
         static TaskDto of(Task t, Instant now) {
             HeldDto held = t.isHeld(now)
                     ? new HeldDto(t.getHeldBySub(), t.getHeldByName(), t.getHeldAt(), t.heldUntil(), t.getHeldPoints())
@@ -67,8 +71,9 @@ public class ApiController {
             return new TaskDto(t.getSlug(), t.getName(), t.getDescription(), t.getInterval().toSeconds(),
                     t.getBasePoints(), t.getCap(), t.currentPoints(now), t.maxPoints(), t.getLastDoneAt(),
                     "/t/" + t.getSlug(), t.getCurve(), t.getDeadTime().toSeconds(), t.getSteepness(),
-                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.dueAt(), t.getExtraFields(),
-                    t.isLongRunning(), t.getHoldTime().toSeconds(), held);
+                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.isOneOff() ? null : t.dueAt(),
+                    t.getExtraFields(), t.isLongRunning(), t.getHoldTime().toSeconds(), held, t.isOneOff(),
+                    t.isSpent());
         }
     }
 
@@ -108,10 +113,17 @@ public class ApiController {
         this.seasons = seasons;
     }
 
+    /** Tasks people can do. {@code ?spent=true}: instead, the one-offs that were claimed and wait to be renewed. */
     @GetMapping("/tasks")
-    List<TaskDto> tasks() {
+    List<TaskDto> tasks(@RequestParam(defaultValue = "false") boolean spent) {
         Instant now = service.now();
-        return service.listByPoints().stream().map(t -> TaskDto.of(t, now)).toList();
+        return (spent ? service.spentOneOffs() : service.listByPoints()).stream().map(t -> TaskDto.of(t, now)).toList();
+    }
+
+    /** Make a claimed one-off available again (manage). 409 if it already is, 400 if it isn't a one-off. */
+    @PostMapping("/tasks/{slug}/renew")
+    TaskDto renew(@PathVariable String slug, Authentication auth) {
+        return TaskDto.of(service.renew(auth, slug), service.now());
     }
 
     @GetMapping("/tasks/{slug}")

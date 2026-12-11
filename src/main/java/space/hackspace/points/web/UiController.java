@@ -111,6 +111,39 @@ public class UiController {
         return "task";
     }
 
+    /** Task managers: one-offs that have been claimed, to review and renew. */
+    @GetMapping("/one-offs")
+    String oneOffs(Model model, Authentication auth) {
+        service.canCreateOrThrow(auth);
+        Instant now = service.now();
+        record Done(TaskView task, String doneBy, String doneAgo) {
+        }
+        model.addAttribute("done", service.spentOneOffs().stream().map(t -> {
+            var last = service.history(t, 1);
+            return new Done(TaskView.of(t, now, zone.get()), last.isEmpty() ? "?" : last.get(0).getUserName(),
+                    TaskView.ago(t.getLastDoneAt(), now));
+        }).toList());
+        model.addAttribute("canCreate", true);
+        return "one-offs";
+    }
+
+    /** Task managers: make a claimed one-off available again. */
+    @PostMapping("/t/{slug}/renew")
+    String renew(@PathVariable String slug, @RequestParam(required = false) String back, Authentication auth,
+                 RedirectAttributes flash) {
+        try {
+            Task t = service.renew(auth, slug);
+            flash.addFlashAttribute("flash", "“" + t.getName() + "” is up for grabs again (" + t.getBasePoints()
+                    + " points).");
+        } catch (ResponseStatusException e) {
+            if (e.getStatusCode().value() != 400 && e.getStatusCode().value() != 409) {
+                throw e;
+            }
+            flash.addFlashAttribute("flash", e.getReason());
+        }
+        return "one-offs".equals(back) ? "redirect:/one-offs" : "redirect:/t/" + slug;
+    }
+
     /** Long-running tasks: pick it up (locks it for you and locks in its points). */
     @PostMapping("/t/{slug}/pick-up")
     String pickUp(@PathVariable String slug, Authentication auth, RedirectAttributes flash) {

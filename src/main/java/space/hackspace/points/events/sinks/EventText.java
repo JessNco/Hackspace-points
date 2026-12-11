@@ -33,6 +33,7 @@ final class EventText {
             case PointsEvent.TASK_MAXED -> name + " is maxed out at " + plural(t.points()) + "!";
             case PointsEvent.TASK_STARTED -> who(e, slack) + " picked up " + name + " (" + plural(e.points() == null
                     ? 0 : e.points()) + " when done)";
+            case PointsEvent.TASK_RENEWED -> name + " is up for grabs again (" + plural(t.points()) + ")";
             case PointsEvent.TASK_RELEASED -> name + " is free again (" + who(e, slack) + " didn't finish it)";
             default -> e.type() + " " + name;
         };

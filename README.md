@@ -30,6 +30,10 @@ and optionally Keycloak UMA if you're feeling silly.
   (holding a task longer never earns more). If it isn't done in time it's released automatically; the holder, task
   managers and admins can also release it early. A release leaves the points timer alone: the task carries on from
   when it was last actually done. Picking up needs the `claim` permission and the task to be claimable.
+- **One-off tasks** (rare, not time-sensitive jobs): set *Schedule* to *One-off*. A one-off is worth exactly its base
+  points, with no ramp, cap, curve, dead time or calendar entry. Once claimed it drops off the task list, kiosk and QR
+  sheet (its permanent link still works) and waits on **Done one-offs** (`/one-offs`, task managers), where a manager
+  can **Renew** it to put it back up for grabs. A one-off can also be long-running (pick it up, then mark it done).
 - **Joint claims:** the claimer can tick co-claimers. The pot is split equally and the claimer gets the remainder.
   Every participant gets their own completion row, so the leaderboards just work. Co-claimers must have made a
   claim of their own before. This is a stand-in for permission, since there's no token for them.
@@ -285,6 +289,7 @@ Events, all with a JSON payload:
 | `task.due` | the interval has elapsed (points reached the base value) |
 | `task.maxed` | points reached the cap |
 | `task.started` | a long-running task was picked up (`participants`: the holder; `points`: what they'll get when done) |
+| `task.renewed` | a task manager renewed a claimed one-off, so it's up for grabs again |
 | `task.released` | a picked-up task was given back unfinished (`participants`: who had it): by hand, or by the scheduler once the hold time has passed (within one scan interval, `HACKSPACE_EVENTS_SCAN_INTERVAL`; exactly once across instances) |
 
 ```json
@@ -448,12 +453,13 @@ OpenAPI spec: `/api/v1/openapi.json`, interactive docs: `/api/docs`. Within v1 f
 
 | | Permission |
 |---|---|
-| `GET /api/v1/tasks`, `GET /api/v1/tasks/{slug}`, `GET /api/v1/leaderboard?days=30` or `?season=2026-Q4` (or `current`) | public (if public-read) |
-| `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}`, optional `curve`, `deadTimeSeconds`, `steepness`, `startMultiplier`, `extraFields`, `holdSeconds` (long-running: time to finish; 0 = one-step), `startDue` (create only; on `PUT`, left-out optional fields stay unchanged) | manage |
+| `GET /api/v1/tasks` (claimed one-offs left out; `?spent=true` lists only those), `GET /api/v1/tasks/{slug}`, `GET /api/v1/leaderboard?days=30` or `?season=2026-Q4` (or `current`) | public (if public-read) |
+| `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}`, optional `curve`, `deadTimeSeconds`, `steepness`, `startMultiplier`, `extraFields`, `holdSeconds` (long-running: time to finish; 0 = one-step), `oneOff`, `startDue` (create only; on `PUT`, left-out optional fields stay unchanged) | manage |
 | `PUT /api/v1/tasks/{slug}` | manage |
 | `DELETE /api/v1/tasks/{slug}` | delete |
 | `POST /api/v1/tasks/{slug}/claim`, optional body `{"coClaimers":["bob"],"data":{"use-by":"2026-12-12"}}`; `409` during dead time. Long-running tasks: only their holder, for the locked-in points (`409` otherwise) | claim |
 | `POST /api/v1/tasks/{slug}/pick-up` (long-running tasks; `409` if someone has it or it isn't claimable) | claim |
 | `POST /api/v1/tasks/{slug}/release` (`409` if nobody has it) | the holder, or manage / delete |
+| `POST /api/v1/tasks/{slug}/renew`: put a claimed one-off back up for grabs (`409` if it already is, `400` if not a one-off) | manage |
 | `GET /api/v1/me[?task=slug]` | any authenticated |
 | `GET /api/v1/events`: live event stream (server-sent events, see [Live updates](#live-updates-server-sent-events)) | public (if public-read), else any authenticated |

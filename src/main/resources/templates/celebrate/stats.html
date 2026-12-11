@@ -14,7 +14,7 @@
             <tr><th>All-time total</th><td th:text="${c.allTimeTotal}">300</td></tr>
             <tr><th>Rank</th><td th:text="|#${c.rank} of ${c.rankedMembers} · ${c.rankChange}|">#2 of 5</td></tr>
             <tr><th>Next claimable</th>
-                <td th:text="${c.claimableNow} ? 'now' : |in ${c.nextClaimableIn} (at ${c.nextClaimableAt})|">in 5 minutes</td></tr>
+                <td th:text="${c.task.spent} ? 'one-off: off the list until renewed' : (${c.claimableNow} ? 'now' : |in ${c.nextClaimableIn} (at ${c.nextClaimableAt})|)">in 5 minutes</td></tr>
             <tr><th>Claim #</th><td th:text="|${c.completionId}, ${c.doneAgo}|">42</td></tr>
         </table>
     </div>

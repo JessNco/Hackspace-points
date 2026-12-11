@@ -15,7 +15,8 @@ public record TaskView(String slug, String name, String description, String ever
                        boolean claimable, String claimableIn, String claimableAtText, Instant claimableAt,
                        String curve, String deadTime,
                        boolean longRunning, String holdTime, boolean held, String heldBySub, String heldByName,
-                       Integer heldPoints, String heldFor, String releaseIn, String releaseAtText) {
+                       Integer heldPoints, String heldFor, String releaseIn, String releaseAtText,
+                       boolean oneOff, boolean spent) {
 
     public static TaskView of(Task t, Instant now) {
         return of(t, now, ZoneId.systemDefault());
@@ -30,6 +31,10 @@ public record TaskView(String slug, String name, String description, String ever
         String status;
         if (held) {
             status = "🔒 picked up by " + t.getHeldByName();
+        } else if (t.isSpent()) {
+            status = "✅ done, waiting to be renewed";
+        } else if (t.isOneOff()) {
+            status = "fixed points, gone once claimed";
         } else if (!claimable) {
             status = "resting, claimable in " + humanUp(restLeft);
         } else if (t.currentPoints(now) >= t.maxPoints()) {
@@ -42,10 +47,13 @@ public record TaskView(String slug, String name, String description, String ever
             status = "due in " + human(dueIn);
         }
         // while held, show what the holder will get rather than the 0 left for everyone else
-        int points = held && t.getHeldPoints() != null ? t.getHeldPoints() : t.currentPoints(now);
+        // and for a spent one-off, what it's worth once renewed
+        int points = held && t.getHeldPoints() != null ? t.getHeldPoints()
+                : t.isSpent() ? t.getBasePoints() : t.currentPoints(now);
         int bar = t.maxPoints() == 0 ? 0 : (int) Math.round(Math.min((double) points / t.maxPoints(), 1.0) * 100);
-        return new TaskView(t.getSlug(), t.getName(), t.getDescription(), every(t.getInterval()),
-                t.getBasePoints(), t.getCap(), t.maxPoints(), points, bar, ratio >= 1, status,
+        return new TaskView(t.getSlug(), t.getName(), t.getDescription(),
+                t.isOneOff() ? "one-off" : every(t.getInterval()),
+                t.getBasePoints(), t.getCap(), t.maxPoints(), points, bar, !t.isOneOff() && ratio >= 1, status,
                 claimable, claimable ? "" : humanUp(restLeft), clockTime(t.claimableAt(), now, zone),
                 t.claimableAt(), t.getCurve().getLabel(),
                 t.getDeadTime().isZero() ? "none" : human(t.getDeadTime()),
@@ -53,7 +61,8 @@ public record TaskView(String slug, String name, String description, String ever
                 held, held ? t.getHeldBySub() : null, held ? t.getHeldByName() : null,
                 held ? t.getHeldPoints() : null, held ? ago(t.getHeldAt(), now) : "",
                 held ? humanUp(Duration.between(now, t.heldUntil())) : "",
-                held ? clockTime(t.heldUntil(), now, zone) : "");
+                held ? clockTime(t.heldUntil(), now, zone) : "",
+                t.isOneOff(), t.isSpent());
     }
 
     /** Like {@link #human}, but short waits are counted in seconds rather than "moments". */

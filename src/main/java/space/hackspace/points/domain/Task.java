@@ -90,6 +90,12 @@ public class Task {
     @Column(nullable = false)
     private long holdSeconds;
 
+    /** One-off: fixed points, gone once claimed ({@link #spent}) until a task manager renews it. */
+    @Column(nullable = false)
+    private boolean oneOff;
+    @Column(nullable = false)
+    private boolean spent;
+
     /** The current pick-up, if any (it has lapsed once {@link #heldUntil()} has passed). */
     @Column(length = 255)
     private String heldBySub;
@@ -162,12 +168,41 @@ public class Task {
      * (see {@link Points.Ramp#lockedFor}).
      */
     public Instant claimableAt() {
+        if (oneOff) {
+            return lastDoneAt; // no ramp and no dead time: available whenever it isn't spent
+        }
         return lastDoneAt.plus(ramp().lockedFor(basePoints, gate()));
     }
 
     /** Free for the taking (or, for a long-running task, for picking up): unlocked and not held by anyone. */
     public boolean isClaimable(Instant now) {
-        return !isHeld(now) && !now.isBefore(claimableAt());
+        return !spent && !isHeld(now) && !now.isBefore(claimableAt());
+    }
+
+    // ---------------------------------------------------------------- one-off tasks
+
+    /** One-off: worth a fixed {@link #getBasePoints()} (no ramping) and gone once claimed, until renewed. */
+    public boolean isOneOff() {
+        return oneOff;
+    }
+
+    /** Switching between one-off and recurring always leaves the task available. */
+    public void setOneOff(boolean oneOff) {
+        if (this.oneOff != oneOff) {
+            this.spent = false;
+        }
+        this.oneOff = oneOff;
+    }
+
+    /** A one-off that has been claimed: hidden from the lists until a task manager renews it. */
+    public boolean isSpent() {
+        return spent;
+    }
+
+    /** Make a spent one-off claimable again, for the same fixed points. */
+    public void renew() {
+        this.spent = false;
+        release();
     }
 
     // ---------------------------------------------------------------- long-running tasks
@@ -222,15 +257,19 @@ public class Task {
     }
 
     public int currentPoints(Instant now) {
-        return isClaimable(now) ? ramp().points(basePoints, Duration.between(lastDoneAt, now)) : 0;
+        if (!isClaimable(now)) {
+            return 0;
+        }
+        return oneOff ? basePoints : ramp().points(basePoints, Duration.between(lastDoneAt, now));
     }
 
+    /** Time since last done ÷ interval. 0 for one-offs: they never fall due or go overdue. */
     public double dueRatio(Instant now) {
-        return Points.ratio(effectiveInterval(), lastDoneAt, now);
+        return oneOff ? 0 : Points.ratio(effectiveInterval(), lastDoneAt, now);
     }
 
     public int maxPoints() {
-        return (int) Math.round(basePoints * cap);
+        return oneOff ? basePoints : (int) Math.round(basePoints * cap);
     }
 
     public void markDone(Instant now) {
@@ -240,7 +279,8 @@ public class Task {
     /** Reset the timer; {@code nextDue} (from a "drives due" date field) overrides the next due time if given. */
     public void markDone(Instant now, Instant nextDue) {
         this.lastDoneAt = now;
-        this.dueOverrideAt = nextDue;
+        this.dueOverrideAt = oneOff ? null : nextDue;
+        this.spent = oneOff;
         release();
     }
 
