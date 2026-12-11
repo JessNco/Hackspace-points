@@ -10,9 +10,9 @@
         <p th:if="${!#strings.isEmpty(task.description)}" th:text="${task.description}">desc</p>
         <div id="task-points" th:fragment="points"
              th:hx-get="@{/fragments/task/{s}/points(s=${task.slug})}"
-             hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
+             hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.started delay:200ms, sse:task.released delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
         <div class="pts big" th:text="${task.points}">0</div>
-        <div class="mut">points up for grabs right now</div>
+        <div class="mut" th:text="${task.held} ? |points locked in for ${task.heldByName}| : 'points up for grabs right now'">points up for grabs right now</div>
         <div class="barwrap"><div class="bar" th:classappend="${task.overdue} ? 'over'"><i th:style="|width:${task.barPercent}%|"></i></div></div>
         <div class="mut" th:text="|${task.every} · ${task.status} · max ${task.maxPoints} pts|">every week</div>
         <p th:if="${!#lists.isEmpty(history)}">Last done by <b th:text="${rows[0].userName}">alice</b>
@@ -25,7 +25,17 @@
         <!-- claim block (stream A) -->
         <div class="claim-block">
             <div class="claim-msg" th:if="${claimMessage}" th:text="${claimMessage}" role="alert">Too soon</div>
-            <form th:if="${canClaim and task.claimable}" method="post" th:action="@{/t/{s}/done(s=${task.slug})}"
+            <!-- long-running task that someone has picked up -->
+            <p class="held-note" th:if="${task.held}">🔒
+                <b th:text="${heldByMe} ? 'You' : ${task.heldByName}">alice</b>
+                <span th:text="|picked this up ${task.heldFor}.|">picked this up 2 hours ago.</span>
+                <span th:text="${heldByMe} ? 'Mark it done when you have finished.' : 'Nobody else can claim it meanwhile.'">Mark it done.</span>
+                <br><span class="mut">Free again in
+                    <span th:text="${task.releaseIn}">6 days</span>
+                    (<span th:text="${task.releaseAtText}">Thu 14:05</span>) if it isn't marked done by then.</span></p>
+            <!-- one-step task: claim it; long-running task: its holder marks it done here -->
+            <form th:if="${canClaim and ((!task.longRunning and task.claimable) or heldByMe)}" method="post"
+                  th:action="@{/t/{s}/done(s=${task.slug})}"
                   class="claim-form" hx-disabled-elt="find button">
                 <div class="claim-fields" th:if="${!#lists.isEmpty(extraFields)}">
                     <label th:each="f : ${extraFields}">
@@ -49,10 +59,21 @@
                         </label>
                     </div>
                 </details>
-                <button th:text="|I did it! (+${task.points})|">I did it!</button>
+                <button th:text="${heldByMe} ? |Done! (+${task.heldPoints})| : |I did it! (+${task.points})|">I did it!</button>
             </form>
-            <th:block th:if="${canClaim and !task.claimable}">
-                <button type="button" disabled class="claim-wait">I did it!</button>
+            <!-- long-running task, free: pick it up first -->
+            <form th:if="${canClaim and task.longRunning and task.claimable}" method="post"
+                  th:action="@{/t/{s}/pick-up(s=${task.slug})}" class="claim-form" hx-disabled-elt="find button">
+                <button th:text="|Pick it up (+${task.points} when done)|">Pick it up</button>
+                <p class="mut">A longer job: picking it up locks in these points and stops anyone else claiming it.
+                    You'll have <span th:text="${task.holdTime}">7 days</span> to finish and mark it done.</p>
+            </form>
+            <form th:if="${canRelease}" method="post" th:action="@{/t/{s}/release(s=${task.slug})}" class="pad"
+                  th:attr="hx-confirm=${heldByMe} ? 'Give this task back? You will not get its points.' : 'Release this task? Whoever has it will not get its points.'">
+                <button class="bad" th:text="${heldByMe} ? 'Give it back unfinished' : 'Release it'">Release</button>
+            </form>
+            <th:block th:if="${canClaim and !task.claimable and !task.held}">
+                <button type="button" disabled class="claim-wait" th:text="${task.longRunning} ? 'Pick it up' : 'I did it!'">I did it!</button>
                 <p class="mut claim-countdown">Not claimable yet. Available in
                     <time th:datetime="${task.claimableAt}" th:text="${task.claimableIn}">5 minutes</time>
                     (at <span th:text="${task.claimableAtText}">14:05</span>).</p>

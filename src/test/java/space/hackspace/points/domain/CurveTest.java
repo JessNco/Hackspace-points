@@ -151,7 +151,8 @@ class CurveTest {
 
     @Test
     void taskClaimableAtHonoursDeadTimeAndTheOneMinuteFloor() {
-        Task legacy = new Task("t", "T", "", WEEK, 10, 3, T0, "x");
+        // a high base makes the very first minute worth a point, so only the floor applies
+        Task legacy = new Task("t", "T", "", WEEK, 100_000, 3, T0, "x");
         assertThat(legacy.getCurve()).isEqualTo(Curve.LINEAR);
         assertThat(legacy.getDeadTime()).isZero();
         assertThat(legacy.claimableAt()).isEqualTo(T0.plus(Task.MIN_DEAD_TIME));
@@ -159,14 +160,68 @@ class CurveTest {
         assertThat(legacy.isClaimable(T0.plusSeconds(60))).isTrue();
         assertThat(legacy.currentPoints(T0.plusSeconds(59))).isZero();
 
+        // exponential jumps to base when dead time ends, so the configured dead time is the whole lock
         Task t = new Task("u", "U", "", WEEK, 10, 3, T0, "x");
-        t.configureRamp(Curve.LOGISTIC, Duration.ofHours(20), 6, 1);
+        t.configureRamp(Curve.EXPONENTIAL, Duration.ofHours(20), 6, 1);
         assertThat(t.claimableAt()).isEqualTo(T0.plus(Duration.ofHours(20)));
         assertThat(t.isClaimable(T0.plus(Duration.ofHours(20)).minusMillis(1))).isFalse();
         assertThat(t.isClaimable(T0.plus(Duration.ofHours(20)))).isTrue();
-        assertThat(t.currentPoints(T0.plus(WEEK))).isEqualTo(10);
+        assertThat(t.currentPoints(T0.plus(Duration.ofHours(20)))).isEqualTo(10);
         assertThat(t.dueAt()).isEqualTo(T0.plus(WEEK));
         t.markDone(T0.plus(WEEK));
         assertThat(t.claimableAt()).isEqualTo(T0.plus(WEEK).plus(Duration.ofHours(20)));
+    }
+
+    // ---------------------------------------------------------------- no zero-point claims
+
+    @Test
+    void aTaskIsNeverClaimableForZeroPoints() {
+        // linear, base 10, a week: the first point (m = 0.05) comes after 0.05 weeks = 8h24m, long after the floor
+        Task linear = new Task("l", "L", "", WEEK, 10, 3, T0, "x");
+        assertThat(linear.claimableAt()).isEqualTo(T0.plus(Duration.ofMinutes(8 * 60 + 24)));
+        assertThat(linear.currentPoints(linear.claimableAt())).isEqualTo(1);
+        assertThat(linear.isClaimable(linear.claimableAt().minusSeconds(1))).isFalse();
+
+        // logistic with 20 h dead time: still worth nothing when dead time ends, so it stays locked until a point
+        Task logistic = new Task("s", "S", "", WEEK, 10, 3, T0, "x");
+        logistic.configureRamp(Curve.LOGISTIC, Duration.ofHours(20), 6, 1);
+        Instant at = logistic.claimableAt();
+        assertThat(at).isAfter(T0.plus(Duration.ofHours(20)));
+        assertThat(logistic.ramp().points(10, Duration.between(T0, at))).isEqualTo(1);
+        assertThat(logistic.ramp().points(10, Duration.between(T0, at).minusSeconds(1))).isZero();
+        assertThat(logistic.currentPoints(at)).isEqualTo(1);
+
+        // steps: nothing at all until a full interval has passed
+        Task steps = new Task("p", "P", "", WEEK, 10, 3, T0, "x");
+        steps.configureRamp(Curve.STEP, Duration.ofHours(1), 6, 1);
+        assertThat(steps.claimableAt()).isEqualTo(T0.plus(WEEK));
+    }
+
+    @Test
+    void lockedForFindsTheFirstPointOnEveryCurveAndNeverEndsBeforeTheGate() {
+        Duration gate = Duration.ofMinutes(1);
+        for (Curve c : Curve.values()) {
+            Ramp r = ramp(c, Duration.ZERO, 3);
+            Duration lock = r.lockedFor(10, gate);
+            assertThat(lock).as(c.name()).isGreaterThanOrEqualTo(gate);
+            assertThat(r.points(10, lock)).as(c.name()).isGreaterThanOrEqualTo(1);
+            if (lock.compareTo(gate) > 0) {
+                assertThat(r.points(10, lock.minusSeconds(1))).as(c.name()).isZero();
+            }
+        }
+        // a task that can never be worth a point only waits for the gate
+        assertThat(ramp(Curve.LINEAR, Duration.ZERO, 3).lockedFor(0, gate)).isEqualTo(gate);
+    }
+
+    @Test
+    void startingAsDueMakesANewTaskWorthItsBaseAndClaimableAtOnce() {
+        Task t = new Task("d", "D", "", WEEK, 10, 3, T0, "x");
+        t.configureRamp(Curve.LOGISTIC, Points.defaultDeadTime(WEEK), 6, 1);
+        assertThat(t.isClaimable(T0)).isFalse();
+        t.startAsDue(T0);
+        assertThat(t.isClaimable(T0)).isTrue();
+        assertThat(t.currentPoints(T0)).isEqualTo(10);
+        assertThat(t.dueAt()).isEqualTo(T0);
+        assertThat(t.getCreatedAt()).isEqualTo(T0);
     }
 }

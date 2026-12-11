@@ -51,16 +51,30 @@ public class ApiController {
                                   + "at least 60 s is always enforced") long deadTimeSeconds,
                           @Schema(description = "Logistic steepness k") double steepness,
                           @Schema(description = "Exponential multiplier when dead time ends") double startMultiplier,
-                          @Schema(description = "End of dead time: claims before this get 409") Instant claimableAt,
+                          @Schema(description = "When dead time is over and the task is worth at least 1 point: claims before this get 409") Instant claimableAt,
                           boolean claimable,
                           @Schema(description = "When the task is due (worth its base points)") Instant dueAt,
-                          @Schema(description = "Data asked for when claiming") List<ExtraField> extraFields) {
+                          @Schema(description = "Data asked for when claiming") List<ExtraField> extraFields,
+                          @Schema(description = "Long-running: picked up first (POST .../pick-up), claimed when done")
+                          boolean longRunning,
+                          @Schema(description = "How long a pick-up lasts before it's released automatically; 0 = "
+                                  + "a normal task") long holdSeconds,
+                          @Schema(description = "Who has it picked up (null if nobody)") HeldDto heldBy) {
         static TaskDto of(Task t, Instant now) {
+            HeldDto held = t.isHeld(now)
+                    ? new HeldDto(t.getHeldBySub(), t.getHeldByName(), t.getHeldAt(), t.heldUntil(), t.getHeldPoints())
+                    : null;
             return new TaskDto(t.getSlug(), t.getName(), t.getDescription(), t.getInterval().toSeconds(),
                     t.getBasePoints(), t.getCap(), t.currentPoints(now), t.maxPoints(), t.getLastDoneAt(),
                     "/t/" + t.getSlug(), t.getCurve(), t.getDeadTime().toSeconds(), t.getSteepness(),
-                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.dueAt(), t.getExtraFields());
+                    t.getStartMultiplier(), t.claimableAt(), t.isClaimable(now), t.dueAt(), t.getExtraFields(),
+                    t.isLongRunning(), t.getHoldTime().toSeconds(), held);
         }
+    }
+
+    public record HeldDto(String sub, String name, Instant since,
+                          @Schema(description = "Released automatically at this time unless claimed first") Instant until,
+                          @Schema(description = "Points locked in at pick-up, paid when it's claimed") Integer points) {
     }
 
     public record ClaimDto(String slug, String who,
@@ -126,6 +140,21 @@ public class ApiController {
     @PostMapping("/tasks/{slug}/claim")
     ClaimDto claim(@PathVariable String slug, @RequestBody(required = false) ClaimRequest body, Authentication auth) {
         return ClaimDto.of(service.claim(auth, slug, body == null ? ClaimRequest.NONE : body));
+    }
+
+    /**
+     * Long-running tasks: pick it up (claim permission). Locks the task for you and locks in its points; claim it
+     * when done. 409 if someone else has it or it's not claimable yet.
+     */
+    @PostMapping("/tasks/{slug}/pick-up")
+    TaskDto pickUp(@PathVariable String slug, Authentication auth) {
+        return TaskDto.of(service.pickUp(auth, slug), service.now());
+    }
+
+    /** Give a picked-up task back unfinished: the holder, task managers and admins. 409 if nobody has it. */
+    @PostMapping("/tasks/{slug}/release")
+    TaskDto release(@PathVariable String slug, Authentication auth) {
+        return TaskDto.of(service.release(auth, slug), service.now());
     }
 
     /** Claim during dead time: 409 with the time it becomes claimable. */

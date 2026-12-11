@@ -4,3 +4,4 @@ data/
 *.trace.db
 .env
 dev/e2e/shots/
+.claude/

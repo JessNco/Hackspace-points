@@ -83,6 +83,22 @@ public class Task {
     /** Next due time set by a "drives due" date field at the last claim; replaces lastDoneAt + interval. */
     private Instant dueOverrideAt;
 
+    /**
+     * Long-running tasks: how long a pick-up lasts before it is released automatically. 0 = an ordinary task,
+     * claimed in one step. Above 0, someone picks the task up (locking in its points) and marks it done later.
+     */
+    @Column(nullable = false)
+    private long holdSeconds;
+
+    /** The current pick-up, if any (it has lapsed once {@link #heldUntil()} has passed). */
+    @Column(length = 255)
+    private String heldBySub;
+    @Column(length = 255)
+    private String heldByName;
+    private Instant heldAt;
+    /** Points locked in at pick-up, paid when it's marked done. */
+    private Integer heldPoints;
+
     /** Keycloak UMA resource id, when running in UMA mode. */
     @Column(length = 64)
     private String umaResourceId;
@@ -141,13 +157,63 @@ public class Task {
         return getDeadTime().compareTo(MIN_DEAD_TIME) < 0 ? MIN_DEAD_TIME : getDeadTime();
     }
 
-    /** End of dead time: the earliest instant the task can be claimed again. */
+    /**
+     * The earliest instant the task can be claimed again: dead time is over and it's worth at least one point
+     * (see {@link Points.Ramp#lockedFor}).
+     */
     public Instant claimableAt() {
-        return lastDoneAt.plus(gate());
+        return lastDoneAt.plus(ramp().lockedFor(basePoints, gate()));
     }
 
+    /** Free for the taking (or, for a long-running task, for picking up): unlocked and not held by anyone. */
     public boolean isClaimable(Instant now) {
-        return !now.isBefore(claimableAt());
+        return !isHeld(now) && !now.isBefore(claimableAt());
+    }
+
+    // ---------------------------------------------------------------- long-running tasks
+
+    /** Long-running: picked up first, marked done later. */
+    public boolean isLongRunning() {
+        return holdSeconds > 0;
+    }
+
+    /** How long a pick-up lasts before it's released automatically. */
+    public Duration getHoldTime() {
+        return Duration.ofSeconds(holdSeconds);
+    }
+
+    public void setHoldTime(Duration hold) {
+        this.holdSeconds = Math.max(0, hold.toSeconds());
+    }
+
+    /** Someone has picked it up and the pick-up hasn't lapsed. */
+    public boolean isHeld(Instant now) {
+        return isLongRunning() && heldBySub != null && heldAt != null && now.isBefore(heldUntil());
+    }
+
+    public boolean isHeldBy(String sub, Instant now) {
+        return isHeld(now) && heldBySub.equals(sub);
+    }
+
+    /** When the current pick-up is released automatically (null if never picked up). */
+    public Instant heldUntil() {
+        return heldAt == null ? null : heldAt.plus(getHoldTime());
+    }
+
+    /** Lock the task for one person and lock in its points; they're paid when it's marked done. */
+    public void pickUp(String sub, String name, int points, Instant now) {
+        this.heldBySub = sub;
+        this.heldByName = name;
+        this.heldAt = now;
+        this.heldPoints = points;
+    }
+
+    /** Back to the pool as it was: points carry on from when it was last actually done. */
+    public void release() {
+        this.heldBySub = null;
+        this.heldByName = null;
+        this.heldAt = null;
+        this.heldPoints = null;
     }
 
     /** When the task is due (worth exactly its base points on the standard curves). */
@@ -175,6 +241,16 @@ public class Task {
     public void markDone(Instant now, Instant nextDue) {
         this.lastDoneAt = now;
         this.dueOverrideAt = nextDue;
+        release();
+    }
+
+    /**
+     * For a new task that has never been done: start the ramp one interval ago, so it's due now (worth its base
+     * points) and can be claimed straight away, instead of starting at 0 as if just done.
+     */
+    public void startAsDue(Instant now) {
+        this.lastDoneAt = now.minus(getInterval());
+        this.dueOverrideAt = null;
     }
 
     public void setExtraFields(List<ExtraField> fields) {
@@ -202,6 +278,10 @@ public class Task {
     public double getStartMultiplier() { return startMultiplier; }
     public List<ExtraField> getExtraFields() { return List.copyOf(extraFields); }
     public Instant getDueOverrideAt() { return dueOverrideAt; }
+    public String getHeldBySub() { return heldBySub; }
+    public String getHeldByName() { return heldByName; }
+    public Instant getHeldAt() { return heldAt; }
+    public Integer getHeldPoints() { return heldPoints; }
     public String getUmaResourceId() { return umaResourceId; }
     public void setUmaResourceId(String umaResourceId) { this.umaResourceId = umaResourceId; }
 }

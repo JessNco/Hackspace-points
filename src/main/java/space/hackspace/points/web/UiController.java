@@ -99,7 +99,49 @@ public class UiController {
         model.addAttribute("canManage", perms.contains(Perm.MANAGE));
         model.addAttribute("canDelete", perms.contains(Perm.DELETE));
         model.addAttribute("canCreate", service.canCreate(auth));
+        CurrentUser me = CurrentUser.of(auth);
+        boolean heldByMe = me != null && t.isHeldBy(me.sub(), now);
+        model.addAttribute("heldByMe", heldByMe);
+        model.addAttribute("canRelease", t.isHeld(now)
+                && (heldByMe || perms.contains(Perm.MANAGE) || perms.contains(Perm.DELETE)));
         return "task";
+    }
+
+    /** Long-running tasks: pick it up (locks it for you and locks in its points). */
+    @PostMapping("/t/{slug}/pick-up")
+    String pickUp(@PathVariable String slug, Authentication auth, RedirectAttributes flash) {
+        try {
+            Task t = service.pickUp(auth, slug);
+            flash.addFlashAttribute("flash", "It's yours: nobody else can claim it now. Mark it done when you've "
+                    + "finished (within " + TaskView.human(t.getHoldTime()) + ") to get " + t.getHeldPoints()
+                    + " points.");
+        } catch (NotClaimableException e) {
+            Instant now = service.now();
+            flash.addFlashAttribute("claimMessage", "Too soon: this can't be picked up yet. Try again in "
+                    + TaskView.humanUp(Duration.between(now, e.getClaimableAt())) + " (at "
+                    + TaskView.clockTime(e.getClaimableAt(), now, zone.get()) + ").");
+        } catch (ResponseStatusException e) {
+            if (e.getStatusCode().value() != 400 && e.getStatusCode().value() != 409) {
+                throw e;
+            }
+            flash.addFlashAttribute("claimMessage", "Couldn't pick it up: " + e.getReason());
+        }
+        return "redirect:/t/" + slug;
+    }
+
+    /** Give a picked-up task back unfinished: its holder, task managers and admins. */
+    @PostMapping("/t/{slug}/release")
+    String release(@PathVariable String slug, Authentication auth, RedirectAttributes flash) {
+        try {
+            service.release(auth, slug);
+            flash.addFlashAttribute("flash", "Released: anyone can pick it up again.");
+        } catch (ResponseStatusException e) {
+            if (e.getStatusCode().value() != 409) {
+                throw e;
+            }
+            flash.addFlashAttribute("claimMessage", e.getReason());
+        }
+        return "redirect:/t/" + slug;
     }
 
     /** Anonymous visitors get a link here; it requires login and then bounces back to the task. */
@@ -130,7 +172,7 @@ public class UiController {
                     + TaskView.clockTime(e.getClaimableAt(), now, zone.get()) + ").");
             return "redirect:/t/" + slug;
         } catch (ResponseStatusException e) {
-            if (e.getStatusCode().value() != 400) {
+            if (e.getStatusCode().value() != 400 && e.getStatusCode().value() != 409) {
                 throw e;
             }
             flash.addFlashAttribute("claimMessage", "Couldn't claim: " + e.getReason());

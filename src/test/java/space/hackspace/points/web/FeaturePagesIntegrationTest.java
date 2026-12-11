@@ -188,7 +188,9 @@ class FeaturePagesIntegrationTest {
         assertThat(due.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(NOW.plus(Duration.ofDays(3))));
         ICalParser.Component claimable = events.stream()
                 .filter(c -> ("claimable-" + slug + "@localhost").equals(c.get("UID"))).findFirst().orElseThrow();
-        assertThat(claimable.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(NOW.plus(Duration.ofHours(2))));
+        // logistic: still worth nothing when the 2 h dead time ends, so the event is when it's worth a point
+        assertThat(milk.claimableAt()).isAfter(NOW.plus(Duration.ofHours(2)));
+        assertThat(claimable.get("DTSTART")).isEqualTo(space.hackspace.points.ical.ICalWriter.utc(milk.claimableAt()));
         assertThat(events).noneMatch(c -> ("claimable-" + plain.getSlug() + "@localhost").equals(c.get("UID")));
     }
 

@@ -72,6 +72,51 @@ public class TaskForm {
     @DecimalMin("0.01") @DecimalMax("100")
     private Double startMultiplier;
 
+    /**
+     * Create only: true = never done, so the task starts due (worth its base points, claimable at once);
+     * false or null = just done, so it starts at 0 and builds up. Ignored on update.
+     */
+    private Boolean startDue;
+
+    /**
+     * Long-running task (picked up first, marked done later). HTML form: always sent by its select; true needs
+     * {@link #holdAmount}. Null = default (normal task) on create, unchanged on update.
+     */
+    private Boolean longRunning;
+    /** How long a pick-up lasts, in seconds (API); 0 = a normal task. Takes precedence over the form fields. */
+    @Min(0) @Max(31_536_000)
+    private Long holdSeconds;
+    /** How long a pick-up lasts (HTML form). */
+    @DecimalMin("0") @DecimalMax("100000")
+    private Double holdAmount;
+    private DeadUnit holdUnit = DeadUnit.DAYS;
+
+    /** The hold time asked for (0 = a normal task), or null if the request didn't say. */
+    public Duration holdTime() {
+        if (holdSeconds != null) {
+            return Duration.ofSeconds(holdSeconds);
+        }
+        if (Boolean.FALSE.equals(longRunning)) {
+            return Duration.ZERO;
+        }
+        if (Boolean.TRUE.equals(longRunning) && holdAmount != null) {
+            DeadUnit u = holdUnit == null ? DeadUnit.DAYS : holdUnit;
+            return Duration.ofSeconds(Math.round(holdAmount * u.length.toSeconds()));
+        }
+        return null;
+    }
+
+    /** A long-running task needs a time to finish it in. */
+    @JsonIgnore
+    @AssertTrue(message = "Give a long-running task a time to finish it in (at least a minute, at most a year)")
+    public boolean isHoldValid() {
+        if (!Boolean.TRUE.equals(longRunning) || holdSeconds != null) {
+            return true;
+        }
+        Duration d = holdTime();
+        return d != null && d.compareTo(Duration.ofMinutes(1)) >= 0 && d.compareTo(Duration.ofDays(365)) <= 0;
+    }
+
     /** Extra fields as JSON (API). Takes precedence over {@link #fieldsSpec}. Null = default/unchanged. */
     private java.util.List<ExtraField> extraFields;
     /** Extra fields as editor text, one per line (HTML form). Null = default/unchanged; blank = none. */
@@ -162,6 +207,17 @@ public class TaskForm {
         f.steepness = t.getSteepness();
         f.startMultiplier = t.getStartMultiplier();
         f.fieldsSpec = ExtraField.toSpec(t.getExtraFields());
+        f.longRunning = t.isLongRunning();
+        long hold = t.getHoldTime().toSeconds();
+        f.holdUnit = DeadUnit.DAYS;
+        f.holdAmount = t.isLongRunning() ? Math.round(hold / 86400.0 * 100) / 100.0 : null;
+        for (DeadUnit u : new DeadUnit[]{DeadUnit.DAYS, DeadUnit.HOURS, DeadUnit.MINUTES}) {
+            if (hold > 0 && hold % u.length.toSeconds() == 0) {
+                f.holdUnit = u;
+                f.holdAmount = (double) (hold / u.length.toSeconds());
+                break;
+            }
+        }
         return f;
     }
 
@@ -193,4 +249,14 @@ public class TaskForm {
     public String getFieldsSpec() { return fieldsSpec; }
     public void setFieldsSpec(String fieldsSpec) { this.fieldsSpec = fieldsSpec; }
     public void setStartMultiplier(Double startMultiplier) { this.startMultiplier = startMultiplier; }
+    public Boolean getStartDue() { return startDue; }
+    public void setStartDue(Boolean startDue) { this.startDue = startDue; }
+    public Boolean getLongRunning() { return longRunning; }
+    public void setLongRunning(Boolean longRunning) { this.longRunning = longRunning; }
+    public Long getHoldSeconds() { return holdSeconds; }
+    public void setHoldSeconds(Long holdSeconds) { this.holdSeconds = holdSeconds; }
+    public Double getHoldAmount() { return holdAmount; }
+    public void setHoldAmount(Double holdAmount) { this.holdAmount = holdAmount; }
+    public DeadUnit getHoldUnit() { return holdUnit; }
+    public void setHoldUnit(DeadUnit holdUnit) { this.holdUnit = holdUnit; }
 }

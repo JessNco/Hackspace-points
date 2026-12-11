@@ -54,6 +54,38 @@ public final class Points {
         public int points(int basePoints, Duration elapsed) {
             return (int) Math.round(basePoints * multiplier(elapsed));
         }
+
+        /**
+         * How long after a claim the task stays locked: at least {@code gate} (the enforced dead time), and
+         * until it's worth at least one point, so nobody can claim it for nothing and reset the timer. Every
+         * curve only rises over time, so a binary search finds the first whole second worth a point. If the task
+         * can never be worth a point (base 0), only the gate applies.
+         */
+        public Duration lockedFor(int basePoints, Duration gate) {
+            if (points(basePoints, gate) >= 1) {
+                return gate;
+            }
+            long lo = gate.toSeconds();
+            long hi = Math.max(lo + 1, interval.toSeconds());
+            long limit = Math.max(hi, interval.toSeconds()) * 64;
+            while (points(basePoints, Duration.ofSeconds(hi)) < 1) {
+                if (hi >= limit) {
+                    return gate;
+                }
+                lo = hi;
+                hi = Math.min(hi * 2, limit);
+            }
+            // invariant: worth nothing at lo, at least a point at hi
+            while (hi - lo > 1) {
+                long mid = lo + (hi - lo) / 2;
+                if (points(basePoints, Duration.ofSeconds(mid)) >= 1) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            return Duration.ofSeconds(hi);
+        }
     }
 
     /** About 12% of the interval, rounded to the minute, never under a minute. */

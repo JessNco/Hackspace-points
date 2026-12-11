@@ -62,6 +62,35 @@
     <label>Cap (multiple of base it can grow to while overdue)<br>
         <input th:field="*{cap}" type="number" min="1" max="100" step="0.5" required></label>
     <div class="err" th:if="${#fields.hasErrors('cap')}" th:errors="*{cap}"></div>
+    <fieldset class="ramp">
+        <legend>Task type</legend>
+        <div><label>How is it done?<br>
+            <select name="longRunning">
+                <option value="false" th:selected="*{longRunning != true}">One step: claim it when it's done</option>
+                <option value="true" th:selected="*{longRunning == true}">Long-running: pick it up, then mark it done</option>
+            </select></label></div>
+        <div style="margin-top:10px"><label>Long-running only: time allowed to finish before it's released automatically<br>
+            <span class="row">
+                <input name="holdAmount" th:value="*{holdAmount}" type="number" min="0" step="any" style="width:8em"
+                       placeholder="e.g. 7">
+                <select name="holdUnit">
+                    <option th:each="u : ${deadUnits}" th:value="${u}" th:text="${#strings.toLowerCase(u)}"
+                            th:selected="*{holdUnit} == ${u}">days</option>
+                </select>
+            </span>
+            <span class="mut">Picking it up locks in its points and stops anyone else claiming it. The holder, task
+                managers and admins can release it early.</span></label></div>
+        <div class="err" th:if="${#fields.hasErrors('holdValid')}" th:errors="*{holdValid}"></div>
+    </fieldset>
+    <fieldset class="styles" th:unless="${#strings.endsWith(action, '/edit')}">
+        <legend>When was it last done?</legend>
+        <label class="style-option">
+            <input type="radio" name="startDue" value="false" th:checked="*{startDue != true}">
+            <b>Just now</b> <span class="mut">It starts at 0 points and builds up.</span></label>
+        <label class="style-option">
+            <input type="radio" name="startDue" value="true" th:checked="*{startDue == true}">
+            <b>Not yet</b> <span class="mut">It's due now: worth its base points and claimable straight away.</span></label>
+    </fieldset>
     <th:block th:replace="~{taskfields :: rampFields}"></th:block>
     <div><button th:text="${submit}">Save</button></div>
 </form>

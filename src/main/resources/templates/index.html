@@ -8,7 +8,7 @@
     <div class="grid">
         <section id="task-list" th:fragment="taskList"
                  th:hx-get="@{/fragments/tasks}"
-                 hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
+                 hx-trigger="every 20s, sse:task.created delay:200ms, sse:task.updated delay:200ms, sse:task.archived delay:200ms, sse:task.claimed delay:200ms, sse:task.started delay:200ms, sse:task.released delay:200ms, sse:task.claimable delay:200ms, sse:task.due delay:200ms, sse:task.maxed delay:200ms, hp:resync from:body" hx-swap="outerHTML">
             <div class="card" th:each="t : ${tasks}">
                 <div class="task">
                     <div class="grow">

@@ -135,8 +135,15 @@ public class TaskService {
     public Task create(Authentication auth, TaskForm form) {
         authz.requireCreate(auth);
         checkInterval(form);
+        Instant now = now();
         Task t = new Task(uniqueSlug(form.getName()), form.getName(), form.getDescription(), form.interval(),
-                form.getBasePoints(), form.getCap(), now(), CurrentUser.of(auth).sub());
+                form.getBasePoints(), form.getCap(), now, CurrentUser.of(auth).sub());
+        if (Boolean.TRUE.equals(form.getStartDue())) {
+            t.startAsDue(now);
+        }
+        if (form.holdTime() != null) {
+            t.setHoldTime(form.holdTime());
+        }
         // new tasks: logistic with some dead time unless the form says otherwise
         t.configureRamp(
                 form.getCurve() == null ? Curve.LOGISTIC : form.getCurve(),
@@ -171,8 +178,79 @@ public class TaskService {
         if (fields != null) {
             t.setExtraFields(fields);
         }
+        // left out = unchanged. Turning a held task into a normal one ends the pick-up (nothing to finish any more).
+        if (form.holdTime() != null) {
+            t.setHoldTime(form.holdTime());
+            if (!t.isLongRunning()) {
+                t.release();
+            }
+        }
         events.updated(t);
         return t;
+    }
+
+    /**
+     * Long-running tasks: lock the task for this user and lock in what it's worth now; they get that when they
+     * mark it done. Needs the claim permission, and the task must be claimable (unlocked and not held).
+     */
+    @Transactional
+    public Task pickUp(Authentication auth, String slug) {
+        Task t = get(slug);
+        authz.require(auth, t, Perm.CLAIM);
+        CurrentUser who = CurrentUser.of(auth);
+        em.refresh(t, LockModeType.PESSIMISTIC_WRITE); // two people pressing at once: exactly one gets it
+        if (t.isArchived()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such task");
+        }
+        if (!t.isLongRunning()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This task is claimed in one step: just claim it");
+        }
+        Instant now = now();
+        if (t.isHeld(now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, heldMessage(t));
+        }
+        if (!t.isClaimable(now)) {
+            throw new NotClaimableException(t.getSlug(), t.claimableAt());
+        }
+        int points = t.currentPoints(now);
+        t.pickUp(who.sub(), who.displayName(), points, now);
+        events.publish(space.hackspace.points.spi.PointsEvent.TASK_STARTED, t,
+                List.of(new space.hackspace.points.spi.PointsEvent.Participant(who.sub(), who.displayName(), points)),
+                points);
+        return t;
+    }
+
+    /**
+     * Give a picked-up task back before it's done. Allowed for whoever holds it, and for task managers and
+     * admins. The points timer is untouched: the task carries on from when it was last actually done.
+     */
+    @Transactional
+    public Task release(Authentication auth, String slug) {
+        Task t = get(slug);
+        CurrentUser who = CurrentUser.of(auth);
+        if (who == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Log in to release a task");
+        }
+        em.refresh(t, LockModeType.PESSIMISTIC_WRITE);
+        Instant now = now();
+        if (!t.isHeld(now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Nobody has this task picked up");
+        }
+        if (!t.isHeldBy(who.sub(), now)) {
+            Set<Perm> perms = authz.permissionsOn(auth, t);
+            if (!perms.contains(Perm.MANAGE) && !perms.contains(Perm.DELETE)) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Only the person who picked it up, task managers and admins can release it");
+            }
+        }
+        var holder = new space.hackspace.points.spi.PointsEvent.Participant(t.getHeldBySub(), t.getHeldByName(), 0);
+        t.release();
+        events.publish(space.hackspace.points.spi.PointsEvent.TASK_RELEASED, t, List.of(holder), null);
+        return t;
+    }
+
+    private static String heldMessage(Task t) {
+        return t.getHeldByName() + " has already picked this up";
     }
 
     @Transactional
@@ -213,11 +291,21 @@ public class TaskService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such task");
         }
         Instant now = now();
-        if (!t.isClaimable(now)) {
-            // checked under the lock: of two simultaneous presses exactly one wins, the other lands here
-            throw new NotClaimableException(t.getSlug(), t.claimableAt());
+        int pot;
+        if (t.isLongRunning()) {
+            // marking a picked-up task done: only its holder, for the points locked in at pick-up
+            if (!t.isHeldBy(who.sub(), now)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, t.isHeld(now) ? heldMessage(t)
+                        : "Pick this task up first; you can mark it done once you've finished");
+            }
+            pot = t.getHeldPoints() == null ? 0 : t.getHeldPoints();
+        } else {
+            if (!t.isClaimable(now)) {
+                // checked under the lock: of two simultaneous presses exactly one wins, the other lands here
+                throw new NotClaimableException(t.getSlug(), t.claimableAt());
+            }
+            pot = t.currentPoints(now);
         }
-        int pot = t.currentPoints(now);
         int share = pot / (co.size() + 1);
         int mine = pot - share * co.size();
         String group = UUID.randomUUID().toString();

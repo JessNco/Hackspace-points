@@ -53,6 +53,6 @@ class MigrationLayoutTest {
         }
         assertThat(versions).doesNotHaveDuplicates();
         assertThat(versions.stream().sorted(java.util.Comparator.comparingInt(v -> Integer.parseInt(v.substring(1)))))
-                .containsExactly("V1", "V10", "V11", "V12", "V13", "V20", "V21", "V22");
+                .containsExactly("V1", "V10", "V11", "V12", "V13", "V20", "V21", "V22", "V23");
     }
 }

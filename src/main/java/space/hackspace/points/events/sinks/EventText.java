@@ -31,6 +31,9 @@ final class EventText {
             case PointsEvent.TASK_CLAIMABLE -> name + " can be claimed again (" + plural(t.points()) + " so far)";
             case PointsEvent.TASK_DUE -> name + " is due: " + plural(t.points()) + " up for grabs";
             case PointsEvent.TASK_MAXED -> name + " is maxed out at " + plural(t.points()) + "!";
+            case PointsEvent.TASK_STARTED -> who(e, slack) + " picked up " + name + " (" + plural(e.points() == null
+                    ? 0 : e.points()) + " when done)";
+            case PointsEvent.TASK_RELEASED -> name + " is free again (" + who(e, slack) + " didn't finish it)";
             default -> e.type() + " " + name;
         };
         if (t.url() != null) {

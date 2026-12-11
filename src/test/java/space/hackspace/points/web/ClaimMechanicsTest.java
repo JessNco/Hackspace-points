@@ -87,7 +87,8 @@ class ClaimMechanicsTest {
 
     @Test
     void taskPageShowsCountdownAndDisabledButtonDuringDeadTime() throws Exception {
-        Task t = task("Resting", Curve.LOGISTIC, Duration.ofHours(3));
+        // exponential is worth its base as soon as dead time ends, so the countdown is exactly the dead time
+        Task t = task("Resting", Curve.EXPONENTIAL, Duration.ofHours(3));
         clock.advance(Duration.ofHours(1));
         mvc.perform(get("/t/" + t.getSlug()).with(browser("alice", Perm.CLAIM)))
                 .andExpect(status().isOk())
@@ -119,7 +120,7 @@ class ClaimMechanicsTest {
         mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
                 .andExpect(status().isOk());
         // straight after a claim, even a task with no dead time refuses for a minute (double presses)
-        Task z = task("No dead time", Curve.LINEAR, Duration.ZERO);
+        Task z = task("No dead time", Curve.EXPONENTIAL, Duration.ZERO);
         clock.advance(Duration.ofHours(5));
         mvc.perform(post("/api/v1/tasks/" + z.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
                 .andExpect(status().isOk());
@@ -129,6 +130,63 @@ class ClaimMechanicsTest {
         clock.advance(Duration.ofSeconds(30));
         mvc.perform(post("/api/v1/tasks/" + z.getSlug() + "/claim").with(bearer("bob", Perm.CLAIM)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void aTaskWorthNothingYetCanNotBeClaimed() throws Exception {
+        // linear, 1 day, base 10: past the one-minute floor but worth 0 until 72 minutes (10 × 72/1440 = 0.5 → 1)
+        Task t = task("Worthless yet", Curve.LINEAR, Duration.ZERO);
+        clock.advance(Duration.ofMinutes(10));
+        mvc.perform(get("/api/v1/tasks/" + t.getSlug()))
+                .andExpect(jsonPath("$.claimable").value(false))
+                .andExpect(jsonPath("$.claimableAt").value(t.getLastDoneAt().plus(Duration.ofMinutes(72)).toString()));
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/t/" + t.getSlug()).with(browser("alice", Perm.CLAIM)))
+                .andExpect(content().string(containsString("Available in")))
+                .andExpect(content().string(not(containsString("I did it! (+0)"))));
+        clock.advance(Duration.ofMinutes(62));
+        mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer("alice", Perm.CLAIM)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points").value(1));
+    }
+
+    @Test
+    void newTasksCanStartDueFromTheApiAndTheForm() throws Exception {
+        String created = mvc.perform(post("/api/v1/tasks").with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Never done\",\"amount\":1,\"unit\":\"DAYS\",\"basePoints\":15,\"cap\":3,"
+                                + "\"startDue\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.claimable").value(true))
+                .andExpect(jsonPath("$.currentPoints").value(15))
+                .andReturn().getResponse().getContentAsString();
+        String slug = created.replaceAll(".*\"slug\":\"([^\"]+)\".*", "$1");
+        mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points").value(15));
+
+        // without it (the default) a new task starts as if just done
+        mvc.perform(post("/api/v1/tasks").with(bearer("bob", Perm.MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Just done\",\"amount\":1,\"unit\":\"DAYS\",\"basePoints\":15,\"cap\":3}"))
+                .andExpect(jsonPath("$.claimable").value(false))
+                .andExpect(jsonPath("$.currentPoints").value(0));
+
+        // the HTML form offers the choice on create only
+        mvc.perform(get("/new").with(browser("bob", Perm.MANAGE)))
+                .andExpect(content().string(containsString("When was it last done?")))
+                .andExpect(content().string(containsString("name=\"startDue\" value=\"false\" checked=\"checked\"")));
+        mvc.perform(post("/new").with(browser("bob", Perm.MANAGE)).with(csrf())
+                        .param("name", "Form never done").param("amount", "1").param("unit", "DAYS")
+                        .param("basePoints", "10").param("cap", "3").param("startDue", "true"))
+                .andExpect(status().is3xxRedirection());
+        Task f = tasks.findAll().stream().filter(x -> x.getName().equals("Form never done")).findFirst().orElseThrow();
+        assertThat(f.isClaimable(clock.instant())).isTrue();
+        assertThat(f.currentPoints(clock.instant())).isEqualTo(10);
+        mvc.perform(get("/t/" + f.getSlug()).with(browser("bob", Perm.MANAGE)))
+                .andExpect(content().string(containsString("due now")))
+                .andExpect(content().string(not(containsString("When was it last done?"))));
     }
 
     @Test
@@ -244,7 +302,8 @@ class ClaimMechanicsTest {
                     .andExpect(content().string(containsString("class=\"confetti\"")))
                     .andExpect(content().string(org.hamcrest.Matchers.matchesPattern("(?s).*Q\\d \\d{4} total.*")))
                     .andExpect(content().string(containsString("Rank")))
-                    .andExpect(content().string(containsString("in 1 minute")));
+                    // linear, 1 day, base 10: claimable again once worth a point, 72 minutes after the claim
+                    .andExpect(content().string(containsString("in 1.2 hours")));
         }
         // wrong task in the URL: 404
         Task other = task("Other", Curve.LINEAR, Duration.ZERO);
@@ -296,7 +355,7 @@ class ClaimMechanicsTest {
     /** Makes someone an eligible co-claimer: they claim something themselves. */
     void soloClaim(String user) throws Exception {
         Task t = task("Solo " + user, Curve.LINEAR, Duration.ZERO);
-        clock.advance(Duration.ofMinutes(2));
+        clock.advance(Duration.ofMinutes(72)); // the first point
         mvc.perform(post("/api/v1/tasks/" + t.getSlug() + "/claim").with(bearer(user, Perm.CLAIM)))
                 .andExpect(status().isOk());
     }
@@ -384,7 +443,7 @@ class ClaimMechanicsTest {
                 .andExpect(jsonPath("$.extraFields[1].choices[1]").value("Lidl"))
                 .andReturn().getResponse().getContentAsString();
         String slug = created.replaceAll(".*\"slug\":\"([^\"]+)\".*", "$1");
-        clock.advance(Duration.ofDays(1));
+        clock.advance(Duration.ofDays(2)); // logistic over 3 days: worth 2 points by now
 
         mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM)))
                 .andExpect(status().isBadRequest()); // use-by is required
@@ -458,7 +517,7 @@ class ClaimMechanicsTest {
                                 + "\"deadTimeSeconds\":600,\"fieldsSpec\":\"Use by: date required due\"}"))
                 .andReturn().getResponse().getContentAsString();
         String slug = created.replaceAll(".*\"slug\":\"([^\"]+)\".*", "$1");
-        clock.advance(Duration.ofDays(1));
+        clock.advance(Duration.ofDays(5)); // logistic over 7 days: worth a few points by now
         java.time.ZoneId z = java.time.ZoneId.systemDefault();
         java.time.LocalDate today = clock.instant().atZone(z).toLocalDate();
         for (java.time.LocalDate bad : java.util.List.of(today, today.minusDays(3))) {
@@ -471,16 +530,19 @@ class ClaimMechanicsTest {
         mvc.perform(post("/api/v1/tasks/" + slug + "/claim").with(bearer("alice", Perm.CLAIM))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"data\":{\"use-by\":\"" + today.plusDays(1) + "\"}}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.claimableAt").value(claimedAt.plusSeconds(600).toString()));
+                .andExpect(status().isOk());
         Task t = tasks.findBySlugAndArchivedFalse(slug).orElseThrow();
-        assertThat(t.claimableAt()).isEqualTo(claimedAt.plusSeconds(600)); // configured dead time still applies
+        // configured dead time still applies (and the task also waits until it's worth a point)
+        assertThat(t.claimableAt()).isAfterOrEqualTo(claimedAt.plusSeconds(600));
+        mvc.perform(get("/api/v1/tasks/" + slug)).andExpect(jsonPath("$.claimableAt").value(t.claimableAt().toString()));
+        Instant gateEnd = claimedAt.plusSeconds(600);
         Instant tomorrow = today.plusDays(1).atStartOfDay(z).toInstant();
-        Instant expectedDue = tomorrow.isBefore(t.claimableAt()) ? t.claimableAt() : tomorrow;
+        Instant expectedDue = tomorrow.isBefore(gateEnd) ? gateEnd : tomorrow;
         assertThat(t.dueAt()).isEqualTo(expectedDue);
         assertThat(t.effectiveInterval()).isGreaterThanOrEqualTo(Duration.ofSeconds(600));
-        // just before the gate: nothing; the pot never exceeds base before the date
+        // just before it unlocks: nothing; the pot never exceeds base before the date
         assertThat(t.currentPoints(t.claimableAt().minusSeconds(1))).isZero();
+        assertThat(t.currentPoints(t.claimableAt())).isPositive();
         assertThat(t.currentPoints(expectedDue)).isEqualTo(10);
     }
 }

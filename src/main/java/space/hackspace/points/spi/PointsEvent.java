@@ -28,8 +28,16 @@ public record PointsEvent(String id, String type, Instant occurredAt, TaskSnapsh
     /** Points reached the cap. */
     public static final String TASK_MAXED = "task.maxed";
 
+    /**
+     * Long-running task picked up: {@code participants} is the holder, {@code points} what they'll get when they
+     * mark it done (locked in now). It's then claimed as usual with {@code task.claimed}.
+     */
+    public static final String TASK_STARTED = "task.started";
+    /** A picked-up task was given back unfinished ({@code participants}: who had it, with 0 points). */
+    public static final String TASK_RELEASED = "task.released";
+
     public static final List<String> TYPES = List.of(TASK_CREATED, TASK_UPDATED, TASK_ARCHIVED, TASK_CLAIMED,
-            TASK_CLAIMABLE, TASK_DUE, TASK_MAXED);
+            TASK_CLAIMABLE, TASK_DUE, TASK_MAXED, TASK_STARTED, TASK_RELEASED);
 
     /** {@code task.claimed} → {@code claimed}. */
     public String shortType() {

@@ -16,10 +16,20 @@ and optionally Keycloak UMA if you're feeling silly.
 - **Dead time:** after a claim there are no points and no claims for a while (default about 12% of the interval;
   at least one minute is always enforced against double presses). The task page shows a disabled button with an
   "available in …" countdown. A claim inside dead time gets `409` on the API and a friendly message in the UI.
+  A task also stays locked until it's worth **at least 1 point**, so nobody can claim it for nothing and reset its
+  timer (on the S-curve that's a while after dead time; a `STEP` task waits a full interval).
+- **New tasks:** the form asks when the task was last done. *Just now* starts it at 0 points like a fresh claim;
+  *Not yet* starts it due, worth its base points and claimable straight away (`"startDue": true` on the API).
 - **Celebration page:** a claim redirects to `/t/<slug>/done/<id>`. It shows the points, your total for the
   leaderboard season (`HACKSPACE_SEASON`, same numbers as `/leaderboard`), your rank and how it changed, and when the task is next claimable. Each member picks a style
   (confetti, calm, stats nerd) on `/me/settings`. The confetti is CSS-only and is hidden when you prefer reduced
   motion. To add a style, write one `CelebrationStyle` `@Component` plus `templates/celebrate/<id>.html`.
+- **Long-running tasks** (e.g. "Wash tea towels"): set the task type to *Long-running* with a time to finish
+  (say 7 days). Instead of "I did it!" there's **Pick it up**: that locks in the task's current points and stops
+  anyone else claiming or picking it up. The holder presses **Done!** when finished and gets the locked-in points
+  (holding a task longer never earns more). If it isn't done in time it's released automatically; the holder, task
+  managers and admins can also release it early. A release leaves the points timer alone: the task carries on from
+  when it was last actually done. Picking up needs the `claim` permission and the task to be claimable.
 - **Joint claims:** the claimer can tick co-claimers. The pot is split equally and the claimer gets the remainder.
   Every participant gets their own completion row, so the leaderboards just work. Co-claimers must have made a
   claim of their own before. This is a stand-in for permission, since there's no token for them.
@@ -274,6 +284,8 @@ Events, all with a JSON payload:
 | `task.claimable` | dead time is over, so it can be claimed again (only for tasks with a configured dead time) |
 | `task.due` | the interval has elapsed (points reached the base value) |
 | `task.maxed` | points reached the cap |
+| `task.started` | a long-running task was picked up (`participants`: the holder; `points`: what they'll get when done) |
+| `task.released` | a picked-up task was given back unfinished by hand (`participants`: who had it). Automatic releases after the hold time aren't announced |
 
 ```json
 {"id":"…uuid…","type":"task.claimed","occurredAt":"2026-12-09T02:01:49.256Z",
@@ -437,9 +449,11 @@ OpenAPI spec: `/api/v1/openapi.json`, interactive docs: `/api/docs`. Within v1 f
 | | Permission |
 |---|---|
 | `GET /api/v1/tasks`, `GET /api/v1/tasks/{slug}`, `GET /api/v1/leaderboard?days=30` or `?season=2026-Q4` (or `current`) | public (if public-read) |
-| `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}`, optional `curve`, `deadTimeSeconds`, `steepness`, `startMultiplier`, `extraFields` (on `PUT`, left-out optional fields stay unchanged) | manage |
+| `POST /api/v1/tasks` `{"name","description","amount","unit":"HOURS|DAYS|WEEKS","basePoints","cap"}`, optional `curve`, `deadTimeSeconds`, `steepness`, `startMultiplier`, `extraFields`, `holdSeconds` (long-running: time to finish; 0 = one-step), `startDue` (create only; on `PUT`, left-out optional fields stay unchanged) | manage |
 | `PUT /api/v1/tasks/{slug}` | manage |
 | `DELETE /api/v1/tasks/{slug}` | delete |
-| `POST /api/v1/tasks/{slug}/claim`, optional body `{"coClaimers":["bob"],"data":{"use-by":"2026-12-12"}}`; `409` during dead time | claim |
+| `POST /api/v1/tasks/{slug}/claim`, optional body `{"coClaimers":["bob"],"data":{"use-by":"2026-12-12"}}`; `409` during dead time. Long-running tasks: only their holder, for the locked-in points (`409` otherwise) | claim |
+| `POST /api/v1/tasks/{slug}/pick-up` (long-running tasks; `409` if someone has it or it isn't claimable) | claim |
+| `POST /api/v1/tasks/{slug}/release` (`409` if nobody has it) | the holder, or manage / delete |
 | `GET /api/v1/me[?task=slug]` | any authenticated |
 | `GET /api/v1/events`: live event stream (server-sent events, see [Live updates](#live-updates-server-sent-events)) | public (if public-read), else any authenticated |

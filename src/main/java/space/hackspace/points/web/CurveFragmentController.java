@@ -47,7 +47,7 @@ public class CurveFragmentController {
                 clamp(form.getSteepness(), 0.5, 50, Points.DEFAULT_STEEPNESS),
                 clamp(form.getStartMultiplier(), 0.01, 100, Points.DEFAULT_START_MULTIPLIER));
         int base = (int) clamp(form.getBasePoints() == null ? null : form.getBasePoints().doubleValue(), 1, 1_000_000, 10);
-        return CurveSvg.of(ramp, base, gate(dead), null);
+        return CurveSvg.of(ramp, base, ramp.lockedFor(base, gate(dead)), null);
     }
 
     /** The effective dead time, as {@link Task#claimableAt()} applies it. */

@@ -13,7 +13,9 @@ import space.hackspace.points.domain.Task;
 public record TaskView(String slug, String name, String description, String every, int basePoints, double cap,
                        int maxPoints, int points, int barPercent, boolean overdue, String status,
                        boolean claimable, String claimableIn, String claimableAtText, Instant claimableAt,
-                       String curve, String deadTime) {
+                       String curve, String deadTime,
+                       boolean longRunning, String holdTime, boolean held, String heldBySub, String heldByName,
+                       Integer heldPoints, String heldFor, String releaseIn, String releaseAtText) {
 
     public static TaskView of(Task t, Instant now) {
         return of(t, now, ZoneId.systemDefault());
@@ -24,23 +26,34 @@ public record TaskView(String slug, String name, String description, String ever
         Duration dueIn = Duration.between(now, t.dueAt());
         boolean claimable = t.isClaimable(now);
         Duration restLeft = Duration.between(now, t.claimableAt());
+        boolean held = t.isHeld(now);
         String status;
-        if (!claimable) {
+        if (held) {
+            status = "🔒 picked up by " + t.getHeldByName();
+        } else if (!claimable) {
             status = "resting, claimable in " + humanUp(restLeft);
         } else if (t.currentPoints(now) >= t.maxPoints()) {
             status = "maxed out 🔥 (overdue by " + human(dueIn) + ")";
+        } else if (!dueIn.isPositive() && dueIn.compareTo(Duration.ofMinutes(-1)) > 0) {
+            status = "due now"; // e.g. a new task that started due: "overdue by moments" reads oddly
         } else if (dueIn.isNegative()) {
             status = "overdue by " + human(dueIn);
         } else {
             status = "due in " + human(dueIn);
         }
-        int points = t.currentPoints(now);
+        // while held, show what the holder will get rather than the 0 left for everyone else
+        int points = held && t.getHeldPoints() != null ? t.getHeldPoints() : t.currentPoints(now);
         int bar = t.maxPoints() == 0 ? 0 : (int) Math.round(Math.min((double) points / t.maxPoints(), 1.0) * 100);
         return new TaskView(t.getSlug(), t.getName(), t.getDescription(), every(t.getInterval()),
                 t.getBasePoints(), t.getCap(), t.maxPoints(), points, bar, ratio >= 1, status,
                 claimable, claimable ? "" : humanUp(restLeft), clockTime(t.claimableAt(), now, zone),
                 t.claimableAt(), t.getCurve().getLabel(),
-                t.getDeadTime().isZero() ? "none" : human(t.getDeadTime()));
+                t.getDeadTime().isZero() ? "none" : human(t.getDeadTime()),
+                t.isLongRunning(), t.isLongRunning() ? human(t.getHoldTime()) : "",
+                held, held ? t.getHeldBySub() : null, held ? t.getHeldByName() : null,
+                held ? t.getHeldPoints() : null, held ? ago(t.getHeldAt(), now) : "",
+                held ? humanUp(Duration.between(now, t.heldUntil())) : "",
+                held ? clockTime(t.heldUntil(), now, zone) : "");
     }
 
     /** Like {@link #human}, but short waits are counted in seconds rather than "moments". */

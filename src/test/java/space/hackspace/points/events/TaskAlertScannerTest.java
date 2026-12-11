@@ -119,7 +119,7 @@ class TaskAlertScannerTest {
         race(6); // first sighting: rows recorded, nothing announced
         assertThat(drain()).isEmpty();
 
-        clock.advance(Duration.ofMinutes(2));
+        clock.advance(Duration.ofMinutes(3)); // linear, 1 hour, base 10: the first point comes at 3 minutes
         int emitted = race(6);
         List<String> got = drain();
         assertThat(got).hasSize(8).allMatch(s -> s.startsWith("task.claimable "));
