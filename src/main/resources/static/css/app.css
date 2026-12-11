@@ -57,7 +57,7 @@ input, select, textarea { max-width: 100% }
     header .site-nav a { padding: 8px 0 }
     header .user-nav { gap: 8px }
     .theme-word { display: none }
-    #theme-toggle, .user-menu > summary { padding: 9px 6px }
+    #theme-toggle, .user-menu > summary, header .user-nav > a { padding: 9px 6px } /* the last: "Log in" */
     .user-menu .who { max-width: 7em }
     .user-menu-panel a, .user-menu-panel button.link { padding: 8px 0 }
     main { padding: 12px }
