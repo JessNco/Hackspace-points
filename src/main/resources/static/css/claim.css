@@ -151,4 +151,5 @@ fieldset.ramp code { background: var(--track); padding: 0 4px; border-radius: 4p
    Pure CSS via :has(), so it reacts at once and needs no script; browsers without :has() show everything. */
 form:has(select[name="oneOff"] option[value="true"]:checked) .recurring-only,
 form:has(select[name="oneOff"] option[value="false"]:checked) .one-off-only,
-form:has(select[name="longRunning"] option[value="false"]:checked) .long-running-only { display: none }
+form:has(select[name="longRunning"] option[value="false"]:checked) .long-running-only,
+form:has(select[name="longRunning"] option[value="true"]:checked) .one-step-only { display: none }

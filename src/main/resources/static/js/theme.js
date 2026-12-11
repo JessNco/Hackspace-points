@@ -4,13 +4,21 @@
 // label is re-applied after every swap.
 (function () {
   var KEY = 'hp-theme', order = ['auto', 'light', 'dark'];
-  var labels = { auto: '🌓 Auto', light: '☀️ Light', dark: '🌙 Dark' };
+  // icon + word; the word is hidden on narrow screens (CSS .theme-word), aria-label keeps the name for readers
+  var icons = { auto: '🌓', light: '☀️', dark: '🌙' }, words = { auto: 'Auto', light: 'Light', dark: 'Dark' };
   function get() { try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; } }
   function apply(t) {
     if (t === 'auto') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', t);
     var b = document.getElementById('theme-toggle');
-    if (b) { b.textContent = labels[t]; b.title = 'Theme: ' + t + ' (click to change)'; }
+    if (b) {
+      var word = document.createElement('span');
+      word.className = 'theme-word';
+      word.textContent = ' ' + words[t];
+      b.replaceChildren(document.createTextNode(icons[t]), word);
+      b.title = 'Theme: ' + t + ' (click to change)';
+      b.setAttribute('aria-label', 'Theme: ' + words[t]);
+    }
   }
   apply(get());
   document.addEventListener('DOMContentLoaded', function () { apply(get()); });

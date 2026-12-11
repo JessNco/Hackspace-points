@@ -34,10 +34,10 @@
         <a th:if="${canCreate}" th:href="@{/one-offs}" title="One-offs that have been done, to review and renew">One-offs</a>
     </nav>
     <div class="user-nav">
-        <button type="button" id="theme-toggle" class="link" title="Theme">🌓 Auto</button>
+        <button type="button" id="theme-toggle" class="link" title="Theme" aria-label="Theme: Auto">🌓<span class="theme-word"> Auto</span></button>
         <!-- a <details> menu: opens and closes without JavaScript -->
         <details class="user-menu" th:if="${user}">
-            <summary th:text="|${user.displayName} ▾|">alice ▾</summary>
+            <summary><span class="who" th:text="${user.displayName}">alice</span> ▾</summary>
             <div class="user-menu-panel">
                 <a th:href="@{/me/settings}">Settings</a>
                 <form th:action="@{/logout}" method="post" class="inline" hx-boost="false"><button class="link">Log out</button></form>
@@ -60,16 +60,20 @@
         <legend>Task type</legend>
         <div><label>Schedule<br>
             <select name="oneOff">
-                <option value="false" th:selected="*{oneOff != true}">Recurring: points build up until someone does it</option>
-                <option value="true" th:selected="*{oneOff == true}">One-off: fixed points, gone once claimed</option>
+                <!-- short option labels so they aren't cut off on phones; the notes below explain the choice -->
+                <option value="false" th:selected="*{oneOff != true}">Recurring</option>
+                <option value="true" th:selected="*{oneOff == true}">One-off</option>
             </select></label>
-            <div class="mut one-off-only">Worth exactly the points below. Once claimed it leaves the list until a task
-                manager renews it under “One-offs”.</div></div>
+            <div class="mut recurring-only">Points build up the longer it's left, until someone does it.</div>
+            <div class="mut one-off-only">Fixed points: worth exactly the points below. Once claimed it leaves the list
+                until a task manager renews it under “One-offs”.</div></div>
         <div style="margin-top:10px"><label>How is it done?<br>
             <select name="longRunning">
-                <option value="false" th:selected="*{longRunning != true}">One step: claim it when it's done</option>
-                <option value="true" th:selected="*{longRunning == true}">Long-running: pick it up, then mark it done</option>
-            </select></label></div>
+                <option value="false" th:selected="*{longRunning != true}">One step</option>
+                <option value="true" th:selected="*{longRunning == true}">Long-running</option>
+            </select></label>
+            <div class="mut one-step-only">Claim it when it's done.</div>
+            <div class="mut long-running-only">Pick it up first, then mark it done when finished.</div></div>
         <div style="margin-top:10px" class="long-running-only"><label>Time allowed to finish before it's released automatically<br>
             <span class="row">
                 <input name="holdAmount" th:value="*{holdAmount}" type="number" min="0" step="any" style="width:8em"

@@ -217,7 +217,7 @@ class OneOffTaskTest {
         for (String p : new String[]{"/", "/new", "/leaderboard", "/qr", page}) {
             mvc.perform(get(p).with(browser("bob", Perm.MANAGE)))
                     .andExpect(content().string(containsString("href=\"/one-offs\"")))
-                    .andExpect(content().string(containsString("bob ▾")));
+                    .andExpect(content().string(containsString("class=\"who\">bob</span>")));
         }
         mvc.perform(get("/leaderboard").with(browser("alice", Perm.CLAIM)))
                 .andExpect(content().string(not(containsString("href=\"/one-offs\""))));
