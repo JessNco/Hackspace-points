@@ -204,6 +204,12 @@ class OneOffTaskTest {
         mvc.perform(get(url).with(browser("alice", Perm.CLAIM)))
                 .andExpect(content().string(containsString("+20")))
                 .andExpect(content().string(containsString("off the list until it's renewed")));
+        // the stats style shows what a one-off is, not a curve or interval it doesn't have
+        mvc.perform(get(url + "?style=stats").with(browser("alice", Perm.CLAIM)))
+                .andExpect(content().string(containsString("One-off, fixed points")))
+                .andExpect(content().string(containsString("one-off: off the list until renewed")))
+                .andExpect(content().string(not(containsString("Left undone for"))))
+                .andExpect(content().string(not(containsString("<th>Curve</th>"))));
 
         // off the front page; its own page says so; only managers get the review page and Renew
         mvc.perform(get("/fragments/tasks").with(browser("alice", Perm.CLAIM)))
