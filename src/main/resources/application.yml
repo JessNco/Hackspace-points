@@ -106,7 +106,7 @@ hackspace:
       max-clients: ${HACKSPACE_SSE_MAX_CLIENTS:500}  # per instance; more get 503
       timeout: 30m                                # streams end after this; browsers reconnect
       heartbeat: 25s
-    scheduler:                                    # time-based events: task.claimable / task.due / task.maxed
+    scheduler:                                    # time-based events: task.claimable / task.due / task.maxed / task.released
       enabled: ${HACKSPACE_EVENTS_SCHEDULER:true}  # safe on every instance (transitions are claimed in the DB)
       interval: ${HACKSPACE_EVENTS_SCAN_INTERVAL:30s}
     log:

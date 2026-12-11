@@ -85,8 +85,12 @@ public class UiController {
         Set<Perm> perms = CurrentUser.of(auth) == null ? Set.of() : service.permissionsOn(auth, t);
         model.addAttribute("now", now);
         model.addAttribute("task", TaskView.of(t, now, zone.get()));
-        model.addAttribute("curve", CurveSvg.of(t.ramp(), t.getBasePoints(),
-                Duration.between(t.getLastDoneAt(), t.claimableAt()), Duration.between(t.getLastDoneAt(), now)));
+        Duration locked = Duration.between(t.getLastDoneAt(), t.claimableAt());
+        // picked up: the points stopped moving at the pick-up, so mark that point with what's locked in
+        model.addAttribute("curve", t.isHeld(now)
+                ? CurveSvg.of(t.ramp(), t.getBasePoints(), locked, Duration.between(t.getLastDoneAt(), t.getHeldAt()),
+                        "locked in: " + t.getHeldPoints())
+                : CurveSvg.of(t.ramp(), t.getBasePoints(), locked, Duration.between(t.getLastDoneAt(), now)));
         model.addAttribute("formCurve", CurveFragmentController.preview((TaskForm) model.getAttribute("form")));
         java.util.List<space.hackspace.points.domain.Completion> raw = service.history(t, 60);
         model.addAttribute("history", raw);

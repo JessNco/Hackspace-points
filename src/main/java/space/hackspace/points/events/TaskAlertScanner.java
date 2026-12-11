@@ -20,8 +20,9 @@ import space.hackspace.points.domain.TaskRepository;
 import space.hackspace.points.spi.PointsEvent;
 
 /**
- * Emits the time-based events: {@code task.claimable} (dead time over), {@code task.due} (interval elapsed) and
- * {@code task.maxed} (points at the cap).
+ * Emits the time-based events: {@code task.claimable} (dead time over), {@code task.due} (interval elapsed),
+ * {@code task.maxed} (points at the cap) and {@code task.released} (a long-running task's pick-up ran out of
+ * time; see {@link #releaseIfLapsed}).
  * <p>
  * Safe with any number of instances: the state lives in {@code task_alert}, and each transition is claimed with a
  * compare-and-set {@code UPDATE ... WHERE task_id = ? AND cycle_start = <old> AND level = <old>}, which also requires
@@ -103,17 +104,18 @@ public class TaskAlertScanner {
             if (t == null || t.isArchived()) {
                 return 0;
             }
+            int released = releaseIfLapsed(t, now);
             OffsetDateTime cycle = OffsetDateTime.ofInstant(t.getLastDoneAt(), ZoneOffset.UTC);
             int target = level(t, now);
             State old = read(taskId);
             if (old == null) {
                 insert(taskId, cycle, target);
-                return 0;
+                return released;
             }
             boolean sameCycle = old.cycleStart().toInstant().equals(t.getLastDoneAt());
             int from = sameCycle ? old.level() : NONE;
             if (sameCycle && target == old.level()) {
-                return 0;
+                return released;
             }
             beforeCompareAndSet.accept(taskId);
             int changed = jdbc.update("update task_alert set cycle_start = ?, level = ? "
@@ -121,9 +123,9 @@ public class TaskAlertScanner {
                             + "and exists (select 1 from task where id = ? and last_done_at = ?)",
                     cycle, target, taskId, old.cycleStart(), old.level(), taskId, cycle);
             if (changed != 1) {
-                return 0; // another instance claimed this transition, or the task was claimed meanwhile
+                return released; // another instance claimed this transition, or the task was claimed meanwhile
             }
-            int count = 0;
+            int count = released;
             for (int lvl = from + 1; lvl <= target; lvl++) {
                 if (lvl == CLAIMABLE && !announcesClaimable(t)) {
                     continue;
@@ -134,6 +136,29 @@ public class TaskAlertScanner {
             return count;
         });
         return n == null ? 0 : n;
+    }
+
+    /**
+     * A long-running task's pick-up whose hold time has passed: clear it and announce {@code task.released}.
+     * The task already counts as free once the time is up; this makes it official and tells everyone. The clear is
+     * a compare-and-set on the exact pick-up (holder and time), so of several instances exactly one emits, and a
+     * pick-up made, released or completed meanwhile is left alone. It bumps the JPA version so a request still
+     * holding the old row can't write it back. The managed entity is left untouched (it would fail its version
+     * check); it already reports the task as free.
+     */
+    private int releaseIfLapsed(Task t, Instant now) {
+        if (t.getHeldBySub() == null || t.getHeldAt() == null || t.isHeld(now)) {
+            return 0;
+        }
+        int changed = jdbc.update("update task set held_by_sub = null, held_by_name = null, held_at = null, "
+                        + "held_points = null, version = version + 1 where id = ? and held_by_sub = ? and held_at = ?",
+                t.getId(), t.getHeldBySub(), OffsetDateTime.ofInstant(t.getHeldAt(), ZoneOffset.UTC));
+        if (changed != 1) {
+            return 0;
+        }
+        events.publish(PointsEvent.TASK_RELEASED, t,
+                List.of(new PointsEvent.Participant(t.getHeldBySub(), t.getHeldByName(), 0)), null);
+        return 1;
     }
 
     private State read(long taskId) {

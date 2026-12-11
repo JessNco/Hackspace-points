@@ -182,7 +182,7 @@ navigations always go to the network, with the offline page as fallback. It neve
 | `HACKSPACE_TOKEN_REFRESH_SKEW` | `60s` | UMA mode: refresh the login access token this long before it expires |
 | `MANAGEMENT_PORT` / `MANAGEMENT_ADDRESS` | `9190` / `127.0.0.1` | Actuator (all metrics, health, info). No auth there: keep it internal. `-1` disables it |
 | `HACKSPACE_PLUGIN_DIR` | – | Directory of drop-in `EventSink` jars |
-| `HACKSPACE_EVENTS_SCHEDULER` / `HACKSPACE_EVENTS_SCAN_INTERVAL` | `true` / `30s` | Time-based events (claimable/due/maxed) |
+| `HACKSPACE_EVENTS_SCHEDULER` / `HACKSPACE_EVENTS_SCAN_INTERVAL` | `true` / `30s` | Time-based events (claimable/due/maxed, automatic releases) |
 | `HACKSPACE_EVENTS_LOG` | `false` | Log every event as JSON |
 | `HACKSPACE_EVENTS_BROADCAST` | `local` | Live-update transport between instances: `local` (one instance), `jdbc` (any database, polled), `postgres` (LISTEN/NOTIFY). See [Live updates](#live-updates-server-sent-events) |
 | `HACKSPACE_EVENTS_BROADCAST_POLL` | `1s` | `jdbc`: how often each instance reads new live updates (`postgres`: fallback re-read every 5×) |
@@ -285,7 +285,7 @@ Events, all with a JSON payload:
 | `task.due` | the interval has elapsed (points reached the base value) |
 | `task.maxed` | points reached the cap |
 | `task.started` | a long-running task was picked up (`participants`: the holder; `points`: what they'll get when done) |
-| `task.released` | a picked-up task was given back unfinished by hand (`participants`: who had it). Automatic releases after the hold time aren't announced |
+| `task.released` | a picked-up task was given back unfinished (`participants`: who had it): by hand, or by the scheduler once the hold time has passed (within one scan interval, `HACKSPACE_EVENTS_SCAN_INTERVAL`; exactly once across instances) |
 
 ```json
 {"id":"…uuid…","type":"task.claimed","occurredAt":"2026-12-09T02:01:49.256Z",

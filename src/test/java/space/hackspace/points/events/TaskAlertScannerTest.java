@@ -161,6 +161,52 @@ class TaskAlertScannerTest {
         return t;
     }
 
+    /** A long-running task's pick-up runs out of time: cleared and announced as task.released, exactly once. */
+    @Test
+    void aLapsedPickUpIsReleasedAndAnnouncedOnceAcrossConcurrentScanners() throws Exception {
+        Task held = task("alert-hold-" + System.nanoTime(), Duration.ZERO);
+        held.setHoldTime(Duration.ofHours(2));
+        held.pickUp("alice-sub", "alice", 10, clock.instant());
+        Task t = tasks.save(held);
+        String released = "task.released " + t.getSlug();
+        try {
+            race(6);
+            assertThat(drain()).doesNotContain(released);
+
+            clock.advance(Duration.ofHours(2));
+            race(6);
+            assertThat(drain().stream().filter(released::equals)).hasSize(1);
+            Task fresh = tasks.findById(t.getId()).orElseThrow();
+            assertThat(fresh.getHeldBySub()).isNull();
+            assertThat(fresh.getHeldByName()).isNull();
+            assertThat(fresh.getHeldAt()).isNull();
+            assertThat(fresh.getHeldPoints()).isNull();
+
+            race(6); // already released: nothing more
+            assertThat(drain()).doesNotContain(released);
+        } finally {
+            retire(t);
+        }
+    }
+
+    /** A pick-up that is still running, or a task nobody holds, is never released by the scanner. */
+    @Test
+    void aRunningPickUpIsLeftAlone() throws Exception {
+        Task held = task("alert-holding-" + System.nanoTime(), Duration.ZERO);
+        held.setHoldTime(Duration.ofDays(7));
+        held.pickUp("bob-sub", "bob", 10, clock.instant());
+        Task t = tasks.save(held);
+        try {
+            race(6);
+            clock.advance(Duration.ofDays(6));
+            race(6);
+            assertThat(drain()).doesNotContain("task.released " + t.getSlug());
+            assertThat(tasks.findById(t.getId()).orElseThrow().getHeldBySub()).isEqualTo("bob-sub");
+        } finally {
+            retire(t);
+        }
+    }
+
     /** No configured dead time: no task.claimable a minute after every claim (the 1-minute floor isn't news). */
     @Test
     void noClaimableEventWithoutConfiguredDeadTime() throws Exception {

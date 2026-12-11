@@ -28,6 +28,15 @@ public record CurveSvg(int width, int height, double left, double right, double 
      * @param gate       effective dead time (at least the server-side minimum)
      */
     public static CurveSvg of(Points.Ramp ramp, int basePoints, Duration gate, Duration elapsedNow) {
+        return of(ramp, basePoints, gate, elapsedNow, null);
+    }
+
+    /**
+     * @param markerLabel text for the marker instead of "now: N", e.g. "locked in: 10" for a picked-up task,
+     *                    whose marker sits at the pick-up rather than now; null for the default
+     */
+    public static CurveSvg of(Points.Ramp ramp, int basePoints, Duration gate, Duration elapsedNow,
+                              String markerLabel) {
         double interval = ramp.interval().toMillis();
         double gateS = gate.toMillis() / interval;
         double cap = Math.max(ramp.cap(), 0.0001);
@@ -74,7 +83,8 @@ public record CurveSvg(int width, int height, double left, double right, double 
                 x(Math.min(gateS, xMax), xMax), x(1, xMax), y(1, cap), y(cap, cap),
                 String.valueOf(basePoints), String.valueOf(max),
                 TaskView.human(Duration.ofMillis(Math.round(xMax * interval))), ticks,
-                hasNow, x(nowS, xMax), y(value(ramp, nowS, gateS), cap), "now: " + nowPts, desc);
+                hasNow, x(nowS, xMax), y(value(ramp, nowS, gateS), cap),
+                markerLabel != null ? markerLabel : "now: " + nowPts, desc);
     }
 
     /** The capped multiplier at {@code s} intervals, honouring the effective dead time. */

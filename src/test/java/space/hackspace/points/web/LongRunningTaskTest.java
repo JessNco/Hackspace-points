@@ -205,6 +205,9 @@ class LongRunningTaskTest {
         mvc.perform(get(page).with(browser("alice", Perm.CLAIM)))
                 .andExpect(content().string(containsString("picked this up")))
                 .andExpect(content().string(containsString("Done! (+10)")))
+                // the chart marks the pick-up with the locked-in points, not a drifting "now"
+                .andExpect(content().string(containsString("locked in: 10")))
+                .andExpect(content().string(not(containsString("now: "))))
                 .andExpect(content().string(containsString("Give it back unfinished")))
                 .andExpect(content().string(not(containsString("Pick it up ("))));
         // someone else sees who has it, and can't do anything with it
