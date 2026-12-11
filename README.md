@@ -171,6 +171,16 @@ the PNGs were rendered from the SVGs with headless Chromium), and a service work
 navigations always go to the network, with the offline page as fallback. It never stores pages, `/api/**`,
 `/fragments/**` or the `/events` stream (not on the allowlist, so the worker leaves it to the browser). Browsers only install over HTTPS (or `localhost`).
 
+### Screens and roles (development requirement)
+
+Every page must work well on **both mobile and desktop**, for **every role**: admin, task manager and member
+(plus anonymous visitors under public-read). When adding or changing a page, check it at phone width (~375 px) and
+desktop width, logged in as each role that can see it (dev realm: **dave** member without claim, **alice** member,
+**bob** task manager, **carol** admin), including the controls only some roles get (edit, release, renew, delete).
+
+The **kiosk wall display** (`/kiosk`) is the exception: it's a fixed wall screen and doesn't need mobile or
+per-role consideration.
+
 ## Configuration
 
 | Env var | Default | |
