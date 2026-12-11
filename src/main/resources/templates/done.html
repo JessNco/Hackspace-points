@@ -7,8 +7,9 @@
     <!-- celebration (stream A): the member's chosen CelebrationStyle renders the body -->
     <th:block th:replace="~{${style.template()} :: celebration}"></th:block>
     <p class="center celebrate-links">
-        <a th:href="@{/t/{s}(s=${c.task.slug})}">Back to the task</a> ·
-        <a th:href="@{/}">All tasks</a> ·
+        <!-- separators in their own spans so phones can stack the links without a dot left dangling -->
+        <a th:href="@{/t/{s}(s=${c.task.slug})}">Back to the task</a><span class="sep" aria-hidden="true"> · </span>
+        <a th:href="@{/}">All tasks</a><span class="sep" aria-hidden="true"> · </span>
         <a th:href="@{/me/settings}">Change how claims are celebrated</a>
     </p>
 </main>

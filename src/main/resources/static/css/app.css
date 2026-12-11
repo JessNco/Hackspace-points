@@ -63,7 +63,10 @@ input, select, textarea { max-width: 100% }
     main { padding: 12px }
     main summary { padding: 9px 0 }
     .claim-block button, .claim-form button { min-height: 44px; padding-left: 18px; padding-right: 18px }
-    .celebrate-links a { display: inline-block; padding: 9px 2px }
+    /* one link per line, no dots: a wrapped line would otherwise start or end with a stray "·" */
+    .celebrate-links { display: flex; flex-direction: column; align-items: center }
+    .celebrate-links .sep { display: none }
+    .celebrate-links a { padding: 9px 2px }
 }
 main { max-width: 980px; margin: 0 auto; padding: 20px }
 h2 { margin: .2em 0 } h3 { margin-top: 0 }
