@@ -32,7 +32,7 @@ and optionally Keycloak UMA if you're feeling silly.
   when it was last actually done. Picking up needs the `claim` permission and the task to be claimable.
 - **One-off tasks** (rare, not time-sensitive jobs): set *Schedule* to *One-off*. A one-off is worth exactly its base
   points, with no ramp, cap, curve, dead time or calendar entry. Once claimed it drops off the task list, kiosk and QR
-  sheet (its permanent link still works) and waits on **Done one-offs** (`/one-offs`, task managers), where a manager
+  sheet (its permanent link still works) and waits on the **One-offs** page (header link for task managers, `/one-offs`), where a manager
   can **Renew** it to put it back up for grabs. A one-off can also be long-running (pick it up, then mark it done).
 - **Joint claims:** the claimer can tick co-claimers. The pot is split equally and the claimer gets the remainder.
   Every participant gets their own completion row, so the leaderboards just work. Co-claimers must have made a

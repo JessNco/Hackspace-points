@@ -27,18 +27,24 @@
 <body>
 <header th:fragment="header">
     <h1><a th:href="@{/}">🛠️ Hackspace Points</a></h1>
-    <a th:href="@{/}">Tasks</a>
-    <a th:href="@{/leaderboard}">Leaderboard</a>
-    <a th:if="${canCreate}" th:href="@{/new}">+ New task</a>
-    <a th:if="${canCreate}" th:href="@{/one-offs}">Done one-offs</a>
-    <span class="spacer"></span>
-    <button type="button" id="theme-toggle" class="link" title="Theme">🌓 Auto</button>
-    <th:block th:if="${user}">
-        <span class="mut" th:text="${user.displayName}">alice</span>
-        <a th:href="@{/me/settings}">Settings</a>
-        <form th:action="@{/logout}" method="post" class="inline" hx-boost="false"><button class="link">Log out</button></form>
-    </th:block>
-    <a th:unless="${user}" th:href="@{/oauth2/authorization/oidc}" hx-boost="false">Log in</a>
+    <nav class="site-nav">
+        <a th:href="@{/}">Tasks</a>
+        <a th:href="@{/leaderboard}">Leaderboard</a>
+        <a th:if="${canCreate}" th:href="@{/new}">+ New task</a>
+        <a th:if="${canCreate}" th:href="@{/one-offs}" title="One-offs that have been done, to review and renew">One-offs</a>
+    </nav>
+    <div class="user-nav">
+        <button type="button" id="theme-toggle" class="link" title="Theme">🌓 Auto</button>
+        <!-- a <details> menu: opens and closes without JavaScript -->
+        <details class="user-menu" th:if="${user}">
+            <summary th:text="|${user.displayName} ▾|">alice ▾</summary>
+            <div class="user-menu-panel">
+                <a th:href="@{/me/settings}">Settings</a>
+                <form th:action="@{/logout}" method="post" class="inline" hx-boost="false"><button class="link">Log out</button></form>
+            </div>
+        </details>
+        <a th:unless="${user}" th:href="@{/oauth2/authorization/oidc}" hx-boost="false">Log in</a>
+    </div>
 </header>
 <div th:fragment="flash" th:if="${flash}" class="flash" th:text="${flash}">Saved.</div>
 
@@ -48,21 +54,8 @@
     <label>Name<br><input th:field="*{name}" required maxlength="80" class="wide"></label>
     <div class="err" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
     <label>Description<br><textarea th:field="*{description}" rows="3" class="wide"></textarea></label>
-    <label>Routine interval<br>
-        <span class="row">
-            <input th:field="*{amount}" type="number" min="0.1" step="any" required style="width:8em">
-            <select th:field="*{unit}">
-                <option th:each="u : ${units}" th:value="${u}" th:text="${#strings.toLowerCase(u)}">weeks</option>
-            </select>
-        </span>
-    </label>
-    <div class="err" th:if="${#fields.hasErrors('amount')}" th:errors="*{amount}"></div>
-    <label>Points when exactly due (base)<br>
-        <input th:field="*{basePoints}" type="number" min="1" max="1000000" required></label>
-    <div class="err" th:if="${#fields.hasErrors('basePoints')}" th:errors="*{basePoints}"></div>
-    <label>Cap (multiple of base it can grow to while overdue)<br>
-        <input th:field="*{cap}" type="number" min="1" max="100" step="0.5" required></label>
-    <div class="err" th:if="${#fields.hasErrors('cap')}" th:errors="*{cap}"></div>
+    <!-- Fields marked recurring-only / one-off-only / long-running-only are hidden by CSS (:has) to match the
+         choices below; without :has support everything shows and the notes explain what applies. -->
     <fieldset class="ramp">
         <legend>Task type</legend>
         <div><label>Schedule<br>
@@ -70,14 +63,14 @@
                 <option value="false" th:selected="*{oneOff != true}">Recurring: points build up until someone does it</option>
                 <option value="true" th:selected="*{oneOff == true}">One-off: fixed points, gone once claimed</option>
             </select></label>
-            <span class="mut">A one-off is worth exactly the base points below (the interval, cap and curve don't
-                apply). Once claimed it leaves the list until a task manager renews it under “Done one-offs”.</span></div>
+            <div class="mut one-off-only">Worth exactly the points below. Once claimed it leaves the list until a task
+                manager renews it under “One-offs”.</div></div>
         <div style="margin-top:10px"><label>How is it done?<br>
             <select name="longRunning">
                 <option value="false" th:selected="*{longRunning != true}">One step: claim it when it's done</option>
                 <option value="true" th:selected="*{longRunning == true}">Long-running: pick it up, then mark it done</option>
             </select></label></div>
-        <div style="margin-top:10px"><label>Long-running only: time allowed to finish before it's released automatically<br>
+        <div style="margin-top:10px" class="long-running-only"><label>Time allowed to finish before it's released automatically<br>
             <span class="row">
                 <input name="holdAmount" th:value="*{holdAmount}" type="number" min="0" step="any" style="width:8em"
                        placeholder="e.g. 7">
@@ -90,7 +83,22 @@
                 managers and admins can release it early.</span></label></div>
         <div class="err" th:if="${#fields.hasErrors('holdValid')}" th:errors="*{holdValid}"></div>
     </fieldset>
-    <fieldset class="styles" th:unless="${#strings.endsWith(action, '/edit')}">
+    <label><span class="recurring-only">Points when exactly due (base)</span><span class="one-off-only">Points (fixed)</span><br>
+        <input th:field="*{basePoints}" type="number" min="1" max="1000000" required></label>
+    <div class="err" th:if="${#fields.hasErrors('basePoints')}" th:errors="*{basePoints}"></div>
+    <label class="recurring-only">Routine interval<br>
+        <span class="row">
+            <input th:field="*{amount}" type="number" min="0.1" step="any" required style="width:8em">
+            <select th:field="*{unit}">
+                <option th:each="u : ${units}" th:value="${u}" th:text="${#strings.toLowerCase(u)}">weeks</option>
+            </select>
+        </span>
+    </label>
+    <div class="err" th:if="${#fields.hasErrors('amount')}" th:errors="*{amount}"></div>
+    <label class="recurring-only">Cap (multiple of base it can grow to while overdue)<br>
+        <input th:field="*{cap}" type="number" min="1" max="100" step="0.5" required></label>
+    <div class="err" th:if="${#fields.hasErrors('cap')}" th:errors="*{cap}"></div>
+    <fieldset class="styles recurring-only" th:unless="${#strings.endsWith(action, '/edit')}">
         <legend>When was it last done?</legend>
         <label class="style-option">
             <input type="radio" name="startDue" value="false" th:checked="*{startDue != true}">

@@ -225,6 +225,7 @@ public class UiController {
         TaskForm form = new TaskForm();
         model.addAttribute("form", form);
         model.addAttribute("formCurve", CurveFragmentController.preview(form));
+        model.addAttribute("canCreate", true); // header links for task managers
         return "new";
     }
 
@@ -234,6 +235,7 @@ public class UiController {
         if (errors.hasErrors()) {
             service.canCreateOrThrow(auth);
             model.addAttribute("formCurve", CurveFragmentController.preview(form));
+            model.addAttribute("canCreate", true);
             return "new";
         }
         Task t = service.create(auth, form);

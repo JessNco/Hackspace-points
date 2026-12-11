@@ -213,6 +213,14 @@ class OneOffTaskTest {
                 .andExpect(content().string(not(containsString("Renew ("))))
                 .andExpect(content().string(not(containsString("I did it!"))));
         mvc.perform(get("/one-offs").with(browser("alice", Perm.CLAIM))).andExpect(status().isForbidden());
+        // task managers find it from the header on every page; members don't see the link
+        for (String p : new String[]{"/", "/new", "/leaderboard", "/qr", page}) {
+            mvc.perform(get(p).with(browser("bob", Perm.MANAGE)))
+                    .andExpect(content().string(containsString("href=\"/one-offs\"")))
+                    .andExpect(content().string(containsString("bob ▾")));
+        }
+        mvc.perform(get("/leaderboard").with(browser("alice", Perm.CLAIM)))
+                .andExpect(content().string(not(containsString("href=\"/one-offs\""))));
         mvc.perform(get("/one-offs").with(browser("bob", Perm.MANAGE)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Descale the kettle")))

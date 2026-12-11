@@ -146,3 +146,9 @@ fieldset.styles legend { font-weight: 600; margin-bottom: 6px }
 .claim-fields { display: flex; flex-wrap: wrap; gap: 10px 16px; justify-content: center; text-align: left }
 .claim-fields small { display: block }
 fieldset.ramp code { background: var(--track); padding: 0 4px; border-radius: 4px; font-size: .9em }
+
+/* Task form: show only the fields that apply to the chosen schedule and type (see fragments :: taskForm).
+   Pure CSS via :has(), so it reacts at once and needs no script; browsers without :has() show everything. */
+form:has(select[name="oneOff"] option[value="true"]:checked) .recurring-only,
+form:has(select[name="oneOff"] option[value="false"]:checked) .one-off-only,
+form:has(select[name="longRunning"] option[value="false"]:checked) .long-running-only { display: none }
